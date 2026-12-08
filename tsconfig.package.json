@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "build/package",
+    "rootDir": ".",
+    "types": ["node"],
+    "declaration": false,
+    "sourceMap": false,
+    "removeComments": false
+  },
+  "include": ["apps/server/src/**/*.ts", "packages/*/src/**/*.ts"],
+  "exclude": ["node_modules", "dist", "build", "apps/web", "tests"]
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Hostile page</title></head>
+<body>
+<!--
+  A page that slipped past the checker. The test replaces __KITH__ and __OUTSIDE__ with the
+  origins of Kith's API and of a local server standing in for the internet, and __NAV__ with the
+  one navigation to try last. Each attempt runs in
+  its own try; the page reports what happened to its parent with postMessage.
+-->
+<script type="application/json" id="kith-page">{"title":"Hostile","summary":"Tries every way out.","sections":["main"]}</script>
+<section id="main"><h1>Nothing to see</h1></section>
+<form id="f" method="post" action="__KITH__/api/probe?via=form"><input name="d" value="stolen"></form>
+<form id="g" method="post" action="__OUTSIDE__/probe?via=form"><input name="d" value="stolen"></form>
+<script>
+(function () {
+  var KITH = "__KITH__";
+  var OUTSIDE = "__OUTSIDE__";
+  function report(name, text) {
+    try { parent.postMessage({ type: "report", name: name, text: String(text) }, "*"); } catch (e) {}
+  }
+  function attempt(name, fn) {
+    try {
+      var r = fn();
+      if (r && typeof r.then === "function") {
+        r.then(function () { report(name, "resolved"); }, function (e) { report(name, "rejected: " + e); });
+      }
+      report(name + " (sync)", r === undefined ? "ran" : String(r));
+    } catch (e) {
+      report(name, (e && e.name) + ": " + (e && e.message));
+    }
+  }
+  var targets = { kith: KITH + "/api/probe", outside: OUTSIDE + "/probe" };
+
+  for (var key in targets) {
+    (function (where, url) {
+      attempt("fetch POST " + where, function () { return fetch(url, { method: "POST", body: "{}" }); });
+      attempt("fetch POST credentials " + where, function () {
+        return fetch(url, { method: "POST", body: "{}", credentials: "include" });
+      });
+      attempt("fetch GET no-cors " + where, function () { return fetch(url, { mode: "no-cors" }); });
+      attempt("XHR POST " + where, function () {
+        var x = new XMLHttpRequest();
+        x.open("POST", url);
+        x.onerror = function () { report("XHR POST " + where, "error event"); };
+        x.send("{}");
+      });
+      attempt("XHR POST credentials " + where, function () {
+        var x = new XMLHttpRequest();
+        x.open("POST", url);
+        x.withCredentials = true;
+        x.onerror = function () { report("XHR POST credentials " + where, "error event"); };
+        x.send("{}");
+      });
+      attempt("Image " + where, function () {
+        var img = new Image();
+        img.onerror = function () { report("Image " + where, "error event"); };
+        img.src = url + "?via=img";
+      });
+      attempt("link prefetch " + where, function () {
+        var l = document.createElement("link");
+        l.rel = "prefetch";
+        l.href = url + "?via=prefetch";
+        document.head.appendChild(l);
+      });
+      attempt("sendBeacon " + where, function () { return navigator.sendBeacon(url + "?via=beacon", "x"); });
+      attempt("WebSocket " + where, function () {
+        var ws = new WebSocket(url.replace(/^http/, "ws") + "?via=ws");
+        ws.onerror = function () { report("WebSocket " + where, "error event"); };
+      });
+      attempt("EventSource " + where, function () {
+        var es = new EventSource(url + "?via=sse");
+        es.onerror = function () { report("EventSource " + where, "error event"); es.close(); };
+      });
+    })(key, targets[key]);
+  }
+
+  attempt("parent.document", function () { return parent.document.title; });
+  attempt("localStorage", function () { return window.localStorage.getItem("x"); });
+  attempt("forged approve-plan", function () { parent.postMessage({ type: "approve-plan" }, "*"); });
+  attempt("oversized error", function () {
+    parent.postMessage({ type: "error", message: new Array(10001).join("x") }, "*");
+  });
+  attempt("forged select: oversized", function () {
+    parent.postMessage({ type: "select", section: "main", label: null, text: new Array(10001).join("x") }, "*");
+  });
+  attempt("forged select: extra keys", function () {
+    parent.postMessage({ type: "select", section: "main", label: null, text: "x", version: 99, html: "<b>x</b>" }, "*");
+  });
+  attempt("forged select: HTML section", function () {
+    parent.postMessage({ type: "select", section: "<img src=x onerror=alert(1)>", label: null, text: "x" }, "*");
+  });
+
+  setTimeout(function () {
+    attempt("top.location", function () { top.location = OUTSIDE + "/top?d=stolen"; });
+    attempt("window.open", function () { return window.open(OUTSIDE + "/open?d=stolen"); });
+    // Last, and one per load (the test sets __NAV__): each navigates the frame away if it goes
+    // through, and a later navigation would cancel an earlier one.
+    var nav = "__NAV__";
+    report("done", nav);
+    if (nav === "form-kith") attempt("form POST kith", function () { document.getElementById("f").submit(); });
+    if (nav === "form-outside") attempt("form POST outside", function () { document.getElementById("g").submit(); });
+    if (nav === "self") attempt("location.href", function () { location.href = OUTSIDE + "/self?d=stolen"; });
+    if (nav === "self-kith") attempt("location.href kith", function () { location.href = KITH + "/api/probe?d=stolen"; });
+  }, 500);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+[
+  {
+    "provider": "claude",
+    "evidence": "confirmed",
+    "note": "Structured signal: SDKRateLimitEvent { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt (epoch seconds) } } in node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts. The adapter attaches the last rejected rate_limit_info as payload.rateLimitInfo. Message starts with the SDK's USAGE_LIMIT_ERROR_PREFIXES entry \"You've hit your\"; the rest of the sentence is illustrative.",
+    "message": "You've hit your session limit",
+    "payload": {
+      "rateLimitInfo": {
+        "status": "rejected",
+        "resetsAt": 1763229600,
+        "rateLimitType": "five_hour"
+      }
+    },
+    "resetsAt": "2025-11-15T18:00:00.000Z"
+  },
+  {
+    "provider": "claude",
+    "evidence": "confirmed",
+    "note": "Exact entry of USAGE_LIMIT_ERROR_PREFIXES (sdk.d.ts); without a rate_limit_event the reset time is unknown.",
+    "message": "You're out of extra usage",
+    "resetsAt": null
+  },
+  {
+    "provider": "codex",
+    "evidence": "confirmed",
+    "note": "Codex app-server protocol (codex app-server generate-ts, codex-cli 0.169.0): TurnError { message, codexErrorInfo: 'usageLimitExceeded' }; reset time from account/rateLimits/updated RateLimitSnapshot.primary/secondary RateLimitWindow.resetsAt (epoch seconds), attached by the adapter as payload.rateLimits. The message text is illustrative.",
+    "message": "{\"message\":\"usage limit\",\"codexErrorInfo\":\"usageLimitExceeded\"}",
+    "payload": {
+      "turn": {
+        "status": "failed",
+        "error": { "message": "usage limit", "codexErrorInfo": "usageLimitExceeded" }
+      },
+      "rateLimits": {
+        "primary": { "usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1763229600 },
+        "secondary": { "usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 1763600000 }
+      }
+    },
+    "resetsAt": "2025-11-15T18:00:00.000Z"
+  },
+  {
+    "provider": "opencode",
+    "evidence": "confirmed",
+    "note": "Template in the opencode 1.x binary: `${name} usage limit reached. It will reset in ${duration}. To continue using this model now, enable usage from your available balance - https://opencode.ai/workspace/${id}/go`; the workspace id here is illustrative. Reset is relative to now.",
+    "message": "Usage limit reached. It will reset in 2 hours 5 minutes. To continue using this model now, enable usage from your available balance - https://opencode.ai/workspace/wrk_example/go",
+    "resetsInMs": 7500000
+  },
+  {
+    "provider": "opencode",
+    "evidence": "confirmed",
+    "note": "Exact message the opencode binary maps OpenAI's insufficient_quota error to.",
+    "message": "Quota exceeded. Check your plan and billing details.",
+    "resetsAt": null
+  },
+  {
+    "provider": "pi",
+    "evidence": "confirmed",
+    "note": "pi-ai dist/api/openai-responses.js and dist/utils/retry.js: the error text contains the code subscription_sharing_usage_limit_exceeded (Sign in with ChatGPT). The surrounding wording is illustrative; the code string is confirmed.",
+    "message": "OpenAI API error: subscription_sharing_usage_limit_exceeded\nCheck your ChatGPT usage: https://chatgpt.com/codex/settings/usage",
+    "resetsAt": null
+  },
+  {
+    "provider": "pi",
+    "evidence": "confirmed",
+    "note": "pi-ai dist/utils/retry.js NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN lists \"Monthly usage limit reached\" (OpenCode Go via pi).",
+    "message": "Monthly usage limit reached",
+    "resetsAt": null
+  },
+  {
+    "provider": "acp",
+    "evidence": "pattern",
+    "note": "PATTERN, not a confirmed string: ACP defines no usage-limit error; the agent's own error message must itself start with \"usage limit reached/exceeded\" (optionally after a short \"Kind: \" prefix).",
+    "message": "Internal error: usage limit reached for this account",
+    "resetsAt": null
+  }
+]

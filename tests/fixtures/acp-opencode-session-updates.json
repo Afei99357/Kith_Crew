@@ -1,0 +1,403 @@
+[
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e701680f001734mqhaKm3O0ua",
+    "content": {
+      "type": "text",
+      "text": "I'll run all the"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e701680f001734mqhaKm3O0ua",
+    "content": {
+      "type": "text",
+      "text": " independent operations in parallel first"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e701680f001734mqhaKm3O0ua",
+    "content": {
+      "type": "text",
+      "text": "."
+    }
+  },
+  {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_26a9119b130c4fc5809049b0",
+    "title": "bash",
+    "kind": "execute",
+    "status": "pending",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2"
+      }
+    ],
+    "rawInput": {
+      "cwd": "/data/worktrees/prj_1/tsk_2"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_26a9119b130c4fc5809049b0",
+    "status": "in_progress",
+    "kind": "execute",
+    "title": "ls",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2"
+      }
+    ],
+    "rawInput": {
+      "command": "ls",
+      "cwd": "/data/worktrees/prj_1/tsk_2"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_26a9119b130c4fc5809049b0",
+    "status": "in_progress",
+    "kind": "execute",
+    "title": "ls",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2"
+      }
+    ],
+    "rawInput": {
+      "command": "ls",
+      "cwd": "/data/worktrees/prj_1/tsk_2"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_26a9119b130c4fc5809049b0",
+    "status": "in_progress",
+    "kind": "execute",
+    "title": "ls",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2"
+      }
+    ],
+    "rawInput": {
+      "command": "ls",
+      "cwd": "/data/worktrees/prj_1/tsk_2"
+    },
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "calc.py\n"
+        }
+      }
+    ]
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_26a9119b130c4fc5809049b0",
+    "status": "completed",
+    "title": "ls",
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "calc.py\n"
+        }
+      }
+    ],
+    "rawOutput": {
+      "output": "calc.py\n",
+      "metadata": {
+        "output": "calc.py\n",
+        "exit": 0,
+        "truncated": false
+      }
+    }
+  },
+  {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_2b73131ae6d74df8b6d8bce5",
+    "title": "read",
+    "kind": "read",
+    "status": "pending",
+    "locations": [],
+    "rawInput": {}
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_2b73131ae6d74df8b6d8bce5",
+    "status": "in_progress",
+    "kind": "read",
+    "title": "read",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2/calc.py"
+      }
+    ],
+    "rawInput": {
+      "filePath": "/data/worktrees/prj_1/tsk_2/calc.py"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_2b73131ae6d74df8b6d8bce5",
+    "status": "completed",
+    "title": "calc.py",
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "def add(a, b):\n    return a + b"
+        }
+      }
+    ],
+    "rawOutput": {
+      "output": "<path>/data/worktrees/prj_1/tsk_2/calc.py</path>\n<type>file</type>\n<content>\n1: def add(a, b):\n2:     return a + b\n\n(End of file - total 2 lines)\n</content>",
+      "metadata": {
+        "preview": "def add(a, b):\n    return a + b",
+        "truncated": false,
+        "loaded": [],
+        "display": {
+          "type": "file",
+          "path": "/data/worktrees/prj_1/tsk_2/calc.py",
+          "text": "def add(a, b):\n    return a + b",
+          "lineStart": 1,
+          "lineEnd": 2,
+          "totalLines": 2,
+          "truncated": false
+        }
+      }
+    }
+  },
+  {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_d720fa1c772f477995e9cc58",
+    "title": "grep",
+    "kind": "search",
+    "status": "pending",
+    "locations": [],
+    "rawInput": {}
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_d720fa1c772f477995e9cc58",
+    "status": "in_progress",
+    "kind": "search",
+    "title": "grep",
+    "locations": [],
+    "rawInput": {
+      "pattern": "return",
+      "include": "*.py"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_d720fa1c772f477995e9cc58",
+    "status": "completed",
+    "title": "return",
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "Found 1 matches\n/data/worktrees/prj_1/tsk_2/calc.py:\n  Line 2:     return a + b\n"
+        }
+      }
+    ],
+    "rawOutput": {
+      "output": "Found 1 matches\n/data/worktrees/prj_1/tsk_2/calc.py:\n  Line 2:     return a + b\n",
+      "metadata": {
+        "matches": 1,
+        "truncated": false
+      }
+    }
+  },
+  {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_cd0c935fd4dc464383107304",
+    "title": "webfetch",
+    "kind": "fetch",
+    "status": "pending",
+    "locations": [],
+    "rawInput": {}
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_cd0c935fd4dc464383107304",
+    "status": "in_progress",
+    "kind": "fetch",
+    "title": "webfetch",
+    "locations": [],
+    "rawInput": {
+      "url": "https://example.com"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_cd0c935fd4dc464383107304",
+    "status": "completed",
+    "title": "https://example.com (text/html; charset=utf-8)",
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "Example Domain\n\nThis domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes."
+        }
+      }
+    ],
+    "rawOutput": {
+      "output": "Example Domain\n\nThis domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
+      "metadata": {
+        "truncated": false
+      }
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e701850e001exAyliNKoEghnX",
+    "content": {
+      "type": "text",
+      "text": "Now editing calc"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e701850e001exAyliNKoEghnX",
+    "content": {
+      "type": "text",
+      "text": ".py:"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_85f1c90b0dc842e3b39e47f5",
+    "title": "edit",
+    "kind": "edit",
+    "status": "pending",
+    "locations": [],
+    "rawInput": {}
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_85f1c90b0dc842e3b39e47f5",
+    "status": "in_progress",
+    "kind": "edit",
+    "title": "edit",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2/calc.py"
+      }
+    ],
+    "rawInput": {
+      "filePath": "/data/worktrees/prj_1/tsk_2/calc.py",
+      "oldString": "def add(a, b):\n    return a + b",
+      "newString": "def add(a, b):\n    \"\"\"Return the sum of a and b.\"\"\"\n    return a + b"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_85f1c90b0dc842e3b39e47f5",
+    "status": "in_progress",
+    "kind": "edit",
+    "title": "edit",
+    "locations": [
+      {
+        "path": "/data/worktrees/prj_1/tsk_2/calc.py"
+      }
+    ],
+    "rawInput": {
+      "filePath": "/data/worktrees/prj_1/tsk_2/calc.py",
+      "oldString": "def add(a, b):\n    return a + b",
+      "newString": "def add(a, b):\n    \"\"\"Return the sum of a and b.\"\"\"\n    return a + b"
+    }
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_85f1c90b0dc842e3b39e47f5",
+    "status": "completed",
+    "title": "calc.py",
+    "content": [
+      {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "Edit applied successfully."
+        }
+      },
+      {
+        "type": "diff",
+        "path": "/data/worktrees/prj_1/tsk_2/calc.py",
+        "oldText": "def add(a, b):\n    return a + b",
+        "newText": "def add(a, b):\n    \"\"\"Return the sum of a and b.\"\"\"\n    return a + b"
+      }
+    ],
+    "rawOutput": {
+      "output": "Edit applied successfully.",
+      "metadata": {
+        "diagnostics": {},
+        "diff": "Index: /data/worktrees/prj_1/tsk_2/calc.py\n===================================================================\n--- /data/worktrees/prj_1/tsk_2/calc.py\n+++ /data/worktrees/prj_1/tsk_2/calc.py\n@@ -1,2 +1,3 @@\n def add(a, b):\n+    \"\"\"Return the sum of a and b.\"\"\"\n     return a + b\n",
+        "filediff": {
+          "file": "/data/worktrees/prj_1/tsk_2/calc.py",
+          "patch": "Index: /data/worktrees/prj_1/tsk_2/calc.py\n===================================================================\n--- /data/worktrees/prj_1/tsk_2/calc.py\n+++ /data/worktrees/prj_1/tsk_2/calc.py\n@@ -1,2 +1,3 @@\n def add(a, b):\n+    \"\"\"Return the sum of a and b.\"\"\"\n     return a + b\n",
+          "additions": 1,
+          "deletions": 0
+        },
+        "truncated": false
+      }
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e70192230016ViNMASFaj5AsV",
+    "content": {
+      "type": "text",
+      "text": "The `add()` function"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e70192230016ViNMASFaj5AsV",
+    "content": {
+      "type": "text",
+      "text": " returns the sum of its"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e70192230016ViNMASFaj5AsV",
+    "content": {
+      "type": "text",
+      "text": " two arguments"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e70192230016ViNMASFaj5AsV",
+    "content": {
+      "type": "text",
+      "text": " (`"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e70192230016ViNMASFaj5AsV",
+    "content": {
+      "type": "text",
+      "text": "a +"
+    }
+  },
+  {
+    "sessionUpdate": "agent_message_chunk",
+    "messageId": "msg_1e70192230016ViNMASFaj5AsV",
+    "content": {
+      "type": "text",
+      "text": " b`)."
+    }
+  }
+]

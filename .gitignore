@@ -1,0 +1,28 @@
+# Local issue-tracker data
+/.beads/
+.dolt/
+*.db
+.beads-credential-key
+*.gate.lock*
+
+# Node / build artifacts
+node_modules/
+dist/
+/build/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+coverage/
+.vitest/
+*.tsbuildinfo
+
+# Cezar run metadata
+.ai/
+
+# Browser test screenshots
+test-results/
+
+# Design notes, plans and screenshots: kept on this machine only, never pushed
+/docs/

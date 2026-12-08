@@ -1,0 +1,56 @@
+kith-pages, a skill bundled with Kith.
+
+Parts of this skill were adapted from Apache License 2.0 skills in the claude-plugins-official
+marketplace (plugins/project-artifact, plugins/frontend-design, plugins/playground). The full
+license text is in LICENSE in this folder. All adapted material was changed: rewritten in Kith's
+words, cut down, and fitted to Kith pages (one offline HTML file, print to PDF, stable ids,
+labels for comments). The rest of the skill is original to Kith.
+
+Adapted, with changes:
+
+- project-artifact (skills/project-artifact/SKILL.md and template.html):
+  - The final check for cut-off text and overflow (squeezed columns, overflow:hidden and
+    white-space:nowrap, wide content scrolling in its own box, never the page), in SKILL.md
+    "Look before you submit".
+  - Keeping section ids stable across versions, in SKILL.md "When the user comes back".
+  - The house-style approach of CSS variables on :root switched by prefers-color-scheme, system
+    font stacks, and the table styles, reworked in SKILL.md "A starter" and SKILL.md "Layout and
+    type".
+  - Diagrams as inline SVG using the page's colours, in SKILL.md "When a picture earns its
+    place".
+  - Stating when data was read so the reader can judge it, in SKILL.md "Patterns" (the data
+    view).
+  - Saying so in one line when a section that matters has nothing in it, instead of dropping or
+    padding it, in SKILL.md "Patterns".
+  - Leading with the status the reader came for, in SKILL.md "Writing".
+- frontend-design (skills/frontend-design/SKILL.md):
+  - Typography and hierarchy: one or two clearly distinct families, a limited line length, no
+    all-caps labels, no needless labels above headings, emphasis spent on what matters, in
+    SKILL.md "Layout and type".
+  - Plain writing: plain verbs, sentence case, naming things as the reader does, no filler, in
+    SKILL.md "Writing".
+  - Its "take aesthetic risks, be distinctive" stance was deliberately not taken: a page must
+    read easily first.
+- playground (skills/playground/templates/concept-map.md):
+  - Diagram nodes that carry real descriptions, reworked as entries listed in the markup under
+    the diagram, in SKILL.md "When a picture earns its place".
+  - Building a map's nodes from the real system, with where each part lives, in SKILL.md
+    "Patterns" (the diagram).
+
+The Okabe-Ito colour-blind-safe palette used for the series colours in SKILL.md "A starter" is
+the published palette by Masataka Okabe and Kei Ito; it is not taken from the sources above.
+
+Upstream notices: the source plugins are by Anthropic (author in each plugin's
+.claude-plugin/plugin.json). They ship no NOTICE file and no copyright line of their own; their
+LICENSE files are the plain Apache License 2.0 text, whose appendix placeholder
+("Copyright [yyyy] [name of copyright owner]") is left unfilled. There is no further notice to
+carry over.
+
+The chart, data exploration and interaction guidance was written for Kith after reviewing these
+upstream skills as references:
+- anthropics/knowledge-work-plugins, data/skills/explore-data/SKILL.md,
+  data/skills/analyze/SKILL.md, data/skills/data-visualization/SKILL.md and
+  data/skills/build-dashboard/SKILL.md
+- anthropics/skills, skills/frontend-design/SKILL.md
+
+These references informed the design. Their code and templates are not bundled here.

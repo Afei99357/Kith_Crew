@@ -1,0 +1,88 @@
+# Kith's checks (plan 2026-12-07-npm-package.md): on every push and pull request.
+# Tests that need real agent CLIs stay opt-in and do not run here.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Types, lint and tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ["22.18", "24"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Git identity for tests that commit
+        run: |
+          git config --global user.name "Kith CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      # Many tests run agents in Kith's sandbox, as Kith does at every level below Full access.
+      # Ubuntu 24.04 stops unprivileged user namespaces through AppArmor; bubblewrap needs them.
+      - name: The sandbox's tools, and user namespaces allowed
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y bubblewrap socat ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      # On macOS tests wait three times as long by default (tests/fixtures/time-scale.ts).
+      - run: npm test
+
+  browser-and-package:
+    name: Page tests in Chromium and the npm package (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Git identity for tests that commit
+        run: |
+          git config --global user.name "Kith CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      # Ubuntu 24.04 stops unprivileged user namespaces through AppArmor; Kith's sandbox
+      # (bubblewrap) and Chromium's own sandbox both need them.
+      - name: The sandbox's tools, and user namespaces allowed
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y bubblewrap socat ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+      - run: npm ci --no-audit --no-fund
+      - name: Chromium for page previews
+        run: |
+          sudo npx playwright-core install-deps chromium
+          node node_modules/playwright-core/cli.js install --only-shell chromium
+      - run: npm run test:pages-browser
+        env:
+          KITH_TEST_MEMORY_LIGHT: "1"
+      - name: The npm package, packed, installed and started
+        run: npm run test:package
+        env:
+          KITH_REQUIRE_BROWSER: "1"
+          # Not KITH_REQUIRE_SANDBOX: GitHub's machines refuse the sandbox's nested user
+          # namespace, so the installed package's sandbox host is checked locally instead.

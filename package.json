@@ -1,0 +1,41 @@
+{
+  "name": "kith-crew",
+  "version": "0.1.0",
+  "license": "FSL-1.1-MIT",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "KITH_WEB_DEV=1 npm run dev -w apps/server & npm run dev -w apps/web",
+    "dev:server": "KITH_WEB_DEV=1 npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run typecheck && npm run build -w apps/web",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "start": "node scripts/prepare-start.mjs && npm run start -w apps/server",
+    "build:package": "node scripts/build-package.mjs",
+    "test:package": "node scripts/build-package.mjs && KITH_TEST_PACKAGE=1 vitest run tests/package.test.ts",
+    "test:pages-browser": "KITH_REQUIRE_BROWSER=1 vitest run tests/pages-browser.test.ts tests/page-renderer-browser.test.ts tests/produced-files-browser.test.ts tests/lead-questions-browser.test.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6",
+    "@types/node": "26.6.6",
+    "playwright": "1.65.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  },
+  "engines": {
+    "node": "^22.18 || >=23.6"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

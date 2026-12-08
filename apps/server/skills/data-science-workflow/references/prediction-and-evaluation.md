@@ -1,0 +1,5 @@
+# Prediction and evaluation
+
+- Load the intended model revision with its fitted preprocessing or tokenizer, and check the input schema on a small batch. Write predictions keyed by stable source IDs. Record the model and data versions, threshold or decoding configuration, and rows that could not be scored. Include targets only when available and appropriate to retain.
+- For classification, preserve the model's raw logits when exposed, with the class order and score shape. If the API only exposes probabilities or decision scores, save them under their actual names. For generative classifiers, record how candidate labels were scored, including multi-token aggregation when used. Keep input text and other private source fields out of the prediction artifact unless needed and authorized.
+- If labels are available, use the agreed metric and diagnose meaningful errors. For classification, include a confusion matrix or per-class metrics when class imbalance or error costs matter. Record the evaluation split, sample counts and exclusions, and the exact artifact scored. With unlabeled data, check coverage and output validity and report the available evidence.

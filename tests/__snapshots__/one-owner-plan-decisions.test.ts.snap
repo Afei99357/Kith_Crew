@@ -1,0 +1,972 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`plan revisions and decision bodies have one owner (golden) > the task page, Chat, What happened and the lead's prompt read the same as before 1`] = `
+{
+  "askedStepIds": [
+    "asked",
+  ],
+  "chat": {
+    "complete": true,
+    "items": [
+      {
+        "agentId": "<id3>",
+        "agentName": "Lead · Supervisor",
+        "attemptId": "<id8>",
+        "createdAt": "<time>",
+        "dedupeKey": "workflow:<id8>",
+        "deliveredAt": null,
+        "id": "<id5>",
+        "kind": "message",
+        "leadDecisionId": "decision-2",
+        "leadModel": {
+          "model": null,
+          "runtime": "codex",
+        },
+        "payload": {
+          "activity": [
+            {
+              "id": "look",
+              "text": "Running: rg --files",
+            },
+          ],
+        },
+        "planReply": {
+          "added": [
+            {
+              "id": "asked",
+              "number": 4,
+              "title": "Add the requested README line",
+            },
+          ],
+          "revision": 2,
+        },
+        "reasoning": "Weighing the plan.",
+        "role": "assistant",
+        "seq": 4,
+        "sessionId": "<id7>",
+        "status": "delivered",
+        "taskId": "<id2>",
+        "text": "I added the README step.",
+      },
+      {
+        "agentId": null,
+        "agentName": null,
+        "attemptId": null,
+        "createdAt": "<time>",
+        "dedupeKey": null,
+        "deliveredAt": null,
+        "id": "<id4>",
+        "inbox": {
+          "answer": {
+            "decisionId": "decision-2",
+            "kind": "plan",
+            "revision": 2,
+          },
+          "answeredAt": "<time>",
+          "at": "<time>",
+          "claimAttemptId": null,
+          "id": "<id4>",
+          "outcome": {
+            "kind": "scheduled",
+            "stepIds": [
+              "asked",
+            ],
+          },
+          "seq": 3,
+          "status": "answered",
+          "text": "Please add a README line.",
+        },
+        "kind": "message",
+        "payload": {},
+        "reasoning": "",
+        "role": "user",
+        "seq": 3,
+        "sessionId": null,
+        "status": "delivered",
+        "taskId": "<id2>",
+        "text": "Please add a README line.",
+      },
+      {
+        "agentId": "<id3>",
+        "agentName": "Lead · Supervisor",
+        "attemptId": "<id11>",
+        "createdAt": "<time>",
+        "dedupeKey": "workflow:<id11>",
+        "deliveredAt": null,
+        "id": "<id9>",
+        "kind": "message",
+        "leadDecisionId": "decision-1",
+        "leadModel": {
+          "model": null,
+          "runtime": "codex",
+        },
+        "payload": {
+          "activity": [
+            {
+              "id": "look",
+              "text": "Running: rg --files",
+            },
+          ],
+        },
+        "reasoning": "Weighing the plan.",
+        "role": "assistant",
+        "seq": 2,
+        "sessionId": "<id10>",
+        "status": "delivered",
+        "taskId": "<id2>",
+        "text": "Build storage before CLI; then verify the original criteria.
+
+Plan:
+1. Build storage
+2. Build cli (after step 1)
+3. Build tests (after step 2)
+4. Build docs (after step 3)",
+      },
+      {
+        "agentId": null,
+        "agentName": null,
+        "attemptId": null,
+        "createdAt": "<time>",
+        "dedupeKey": "task-prompt",
+        "deliveredAt": null,
+        "id": "<id6>",
+        "kind": "message",
+        "payload": {},
+        "reasoning": "",
+        "role": "user",
+        "seq": 1,
+        "sessionId": null,
+        "status": "delivered",
+        "taskId": "<id2>",
+        "text": "Build result",
+      },
+    ],
+    "olderCursor": null,
+    "watermark": "28.4",
+  },
+  "counts": {
+    "decisions": 2,
+    "droppedSteps": 1,
+    "planRevisions": 2,
+  },
+  "decisionList": {
+    "complete": true,
+    "items": [
+      {
+        "n": 2,
+        "value": {
+          "approval": "pending",
+          "createdAt": "<time>",
+          "decision": {
+            "action": "update_plan",
+            "answersMessageIds": [
+              "<id4>",
+            ],
+            "assignments": [],
+            "expectedRevision": 9,
+            "generation": 1,
+            "id": "decision-2",
+            "message": "I added the README step.",
+            "messageOutcomes": [
+              {
+                "kind": "scheduled",
+                "messageId": "<id4>",
+                "stepIds": [
+                  "asked",
+                ],
+              },
+            ],
+            "plan": [
+              {
+                "dependsOn": [],
+                "id": "storage",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build storage",
+              },
+              {
+                "dependsOn": [
+                  "storage",
+                ],
+                "id": "cli",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build cli",
+              },
+              {
+                "dependsOn": [
+                  "tests",
+                ],
+                "id": "docs",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build docs",
+              },
+              {
+                "dependsOn": [],
+                "id": "asked",
+                "outcome": null,
+                "status": "pending",
+                "title": "Add the requested README line",
+              },
+            ],
+            "protocolVersion": 1,
+            "reason": "The user asked for a README line.",
+            "request": [
+              {
+                "id": "r1",
+                "part": "The requested result",
+                "steps": [
+                  "storage",
+                  "cli",
+                  "docs",
+                  "asked",
+                ],
+              },
+            ],
+          },
+          "number": 2,
+          "revision": 10,
+        },
+      },
+      {
+        "n": 1,
+        "value": {
+          "approval": "invalidated",
+          "createdAt": "<time>",
+          "decision": {
+            "action": "propose_work",
+            "assignments": [],
+            "expectedRevision": 5,
+            "generation": 1,
+            "id": "decision-1",
+            "plan": [
+              {
+                "dependsOn": [],
+                "id": "storage",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build storage",
+              },
+              {
+                "dependsOn": [
+                  "storage",
+                ],
+                "id": "cli",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build cli",
+              },
+              {
+                "dependsOn": [
+                  "cli",
+                ],
+                "id": "tests",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build tests",
+              },
+              {
+                "dependsOn": [
+                  "tests",
+                ],
+                "id": "docs",
+                "outcome": null,
+                "status": "pending",
+                "title": "Build docs",
+              },
+            ],
+            "protocolVersion": 1,
+            "reason": "Build storage before CLI; then verify the original criteria.",
+            "request": [
+              {
+                "id": "r1",
+                "part": "The requested result",
+                "steps": [
+                  "storage",
+                  "cli",
+                  "tests",
+                  "docs",
+                ],
+              },
+            ],
+          },
+          "number": 1,
+          "revision": 6,
+        },
+      },
+    ],
+    "olderCursor": null,
+    "watermark": "0",
+  },
+  "lastDecision": {
+    "approval": "pending",
+    "createdAt": "<time>",
+    "decision": {
+      "action": "update_plan",
+      "answersMessageIds": [
+        "<id4>",
+      ],
+      "assignments": [],
+      "expectedRevision": 9,
+      "generation": 1,
+      "id": "decision-2",
+      "message": "I added the README step.",
+      "messageOutcomes": [
+        {
+          "kind": "scheduled",
+          "messageId": "<id4>",
+          "stepIds": [
+            "asked",
+          ],
+        },
+      ],
+      "plan": [
+        {
+          "dependsOn": [],
+          "id": "storage",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build storage",
+        },
+        {
+          "dependsOn": [
+            "storage",
+          ],
+          "id": "cli",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build cli",
+        },
+        {
+          "dependsOn": [
+            "tests",
+          ],
+          "id": "docs",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build docs",
+        },
+        {
+          "dependsOn": [],
+          "id": "asked",
+          "outcome": null,
+          "status": "pending",
+          "title": "Add the requested README line",
+        },
+      ],
+      "protocolVersion": 1,
+      "reason": "The user asked for a README line.",
+      "request": [
+        {
+          "id": "r1",
+          "part": "The requested result",
+          "steps": [
+            "storage",
+            "cli",
+            "docs",
+            "asked",
+          ],
+        },
+      ],
+    },
+    "revision": 10,
+  },
+  "leadDecisions": [
+    {
+      "approval": "invalidated",
+      "createdAt": "<time>",
+      "decision": {
+        "action": "propose_work",
+        "assignments": [],
+        "expectedRevision": 5,
+        "generation": 1,
+        "id": "decision-1",
+        "plan": [
+          {
+            "dependsOn": [],
+            "id": "storage",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build storage",
+          },
+          {
+            "dependsOn": [
+              "storage",
+            ],
+            "id": "cli",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build cli",
+          },
+          {
+            "dependsOn": [
+              "cli",
+            ],
+            "id": "tests",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build tests",
+          },
+          {
+            "dependsOn": [
+              "tests",
+            ],
+            "id": "docs",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build docs",
+          },
+        ],
+        "protocolVersion": 1,
+        "reason": "Build storage before CLI; then verify the original criteria.",
+        "request": [
+          {
+            "id": "r1",
+            "part": "The requested result",
+            "steps": [
+              "storage",
+              "cli",
+              "tests",
+              "docs",
+            ],
+          },
+        ],
+      },
+      "revision": 6,
+    },
+    {
+      "approval": "pending",
+      "createdAt": "<time>",
+      "decision": {
+        "action": "update_plan",
+        "answersMessageIds": [
+          "<id4>",
+        ],
+        "assignments": [],
+        "expectedRevision": 9,
+        "generation": 1,
+        "id": "decision-2",
+        "message": "I added the README step.",
+        "messageOutcomes": [
+          {
+            "kind": "scheduled",
+            "messageId": "<id4>",
+            "stepIds": [
+              "asked",
+            ],
+          },
+        ],
+        "plan": [
+          {
+            "dependsOn": [],
+            "id": "storage",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build storage",
+          },
+          {
+            "dependsOn": [
+              "storage",
+            ],
+            "id": "cli",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build cli",
+          },
+          {
+            "dependsOn": [
+              "tests",
+            ],
+            "id": "docs",
+            "outcome": null,
+            "status": "pending",
+            "title": "Build docs",
+          },
+          {
+            "dependsOn": [],
+            "id": "asked",
+            "outcome": null,
+            "status": "pending",
+            "title": "Add the requested README line",
+          },
+        ],
+        "protocolVersion": 1,
+        "reason": "The user asked for a README line.",
+        "request": [
+          {
+            "id": "r1",
+            "part": "The requested result",
+            "steps": [
+              "storage",
+              "cli",
+              "docs",
+              "asked",
+            ],
+          },
+        ],
+      },
+      "revision": 10,
+    },
+  ],
+  "leadRevisions": [
+    {
+      "createdAt": "<time>",
+      "decisionId": "decision-1",
+      "dropped": [],
+      "reason": "Build storage before CLI; then verify the original criteria.",
+      "steps": [
+        {
+          "dependsOn": [],
+          "id": "storage",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build storage",
+        },
+        {
+          "dependsOn": [
+            "storage",
+          ],
+          "id": "cli",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build cli",
+        },
+        {
+          "dependsOn": [
+            "cli",
+          ],
+          "id": "tests",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build tests",
+        },
+        {
+          "dependsOn": [
+            "tests",
+          ],
+          "id": "docs",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build docs",
+        },
+      ],
+    },
+    {
+      "askedText": "Please add a README line.",
+      "createdAt": "<time>",
+      "decisionId": "decision-2",
+      "dropped": [
+        {
+          "id": "tests",
+          "title": "Build tests",
+        },
+      ],
+      "messageIds": [
+        "<id4>",
+      ],
+      "reason": "The user asked for a README line.",
+      "steps": [
+        {
+          "dependsOn": [],
+          "id": "storage",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build storage",
+        },
+        {
+          "dependsOn": [
+            "storage",
+          ],
+          "id": "cli",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build cli",
+        },
+        {
+          "dependsOn": [],
+          "id": "docs",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build docs",
+        },
+        {
+          "dependsOn": [],
+          "id": "asked",
+          "outcome": null,
+          "status": "pending",
+          "title": "Add the requested README line",
+        },
+      ],
+    },
+  ],
+  "pendingDecision": {
+    "approval": "pending",
+    "createdAt": "<time>",
+    "decision": {
+      "action": "update_plan",
+      "answersMessageIds": [
+        "<id4>",
+      ],
+      "assignments": [],
+      "expectedRevision": 9,
+      "generation": 1,
+      "id": "decision-2",
+      "message": "I added the README step.",
+      "messageOutcomes": [
+        {
+          "kind": "scheduled",
+          "messageId": "<id4>",
+          "stepIds": [
+            "asked",
+          ],
+        },
+      ],
+      "plan": [
+        {
+          "dependsOn": [],
+          "id": "storage",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build storage",
+        },
+        {
+          "dependsOn": [
+            "storage",
+          ],
+          "id": "cli",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build cli",
+        },
+        {
+          "dependsOn": [
+            "tests",
+          ],
+          "id": "docs",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build docs",
+        },
+        {
+          "dependsOn": [],
+          "id": "asked",
+          "outcome": null,
+          "status": "pending",
+          "title": "Add the requested README line",
+        },
+      ],
+      "protocolVersion": 1,
+      "reason": "The user asked for a README line.",
+      "request": [
+        {
+          "id": "r1",
+          "part": "The requested result",
+          "steps": [
+            "storage",
+            "cli",
+            "docs",
+            "asked",
+          ],
+        },
+      ],
+    },
+    "revision": 10,
+  },
+  "prompt": "You are the lead of this task. Inspect, decide, and answer. Kith runs the process: it starts workers, integrates accepted results, runs the project's checks and moves between stages. You answer one question per turn.
+Objective: Build result
+Acceptance criteria:
+AC1: Result exists
+Policy: {"continueAutomatically":false,"allowMultipleAgents":false}
+Persisted workflow: {"version":2,"plan":[{"id":"storage","title":"Build storage","dependsOn":[],"status":"pending","outcome":null},{"id":"cli","title":"Build cli","dependsOn":["storage"],"status":"pending","outcome":null},{"id":"docs","title":"Build docs","dependsOn":[],"status":"pending","outcome":null},{"id":"asked","title":"Add the requested README line","dependsOn":[],"status":"pending","outcome":null}],"planRevisions":[{"decisionId":"decision-1","createdAt":"<time>"},{"decisionId":"decision-2","createdAt":"<time>"}],"workers":[],"workspace":{"kind":"isolated","path":"<tmp>","branch":"harness/task-<n>-workflow-task","baseSha":"<sha>","baselineSha":"<sha>","ignoredProtected":{},"commonDir":"<tmp>","fingerprint":"<sha>"},"approved":false,"stepId":null,"consumedMs":0,"noProgress":0,"lastEvidence":"<sha>","repairs":0,"corrections":0,"verification":{"status":"not_run","runIds":[],"fingerprint":null},"criteria":[],"blocker":null,"completion":null,"startedAt":"<time>","helpers":[],"blockerAction":null,"nativeContexts":{"supervisor":{"identity":"<sha>","session":{"nativeSessionId":"fake-session-1","nativeThreadId":"fake-thread-1","cwd":"<tmp>"}}},"request":[{"id":"r1","part":"The requested result","steps":["storage","cli","docs","asked"]}],"totalLifetimeAssignments":0,"earlierAssignmentStates":[]}
+Available allowed agents: [{"id":"<id3>","projectId":"<id1>","name":"Codex","runtime":"codex","profileId":null,"provider":null,"model":null,"reasoningEffort":null,"enabled":true,"isDefault":true,"color":"#6ea8fe","sortOrder":1,"createdAt":"<time>","updatedAt":"<time>"}]
+Independent verification evidence: []
+Recent conversation: user: Build result
+
+assistant: Build storage before CLI; then verify the original criteria.
+
+Plan:
+1. Build storage
+2. Build cli (after step 1)
+3. Build tests (after step 2)
+4. Build docs (after step 3)
+
+user: Please add a README line.
+
+assistant: I added the README step.
+Additional requirements reported as already satisfied: []
+
+CURRENT STAGE: revising the plan.
+QUESTION: The user asked for a revision of the proposed plan (see the recent conversation). Answer update_plan with the revised plan.
+
+
+This project's checks: \`<node> -e const fs=require('fs'); if(!fs.existsSync('result.txt')&&!fs.existsSync('result0.txt')) process.exit(1)\` (check). Kith runs them after each accepted result and when the work is done.
+Answer with exactly one Kith command containing a unique id, an action, a reason and the action's fields. Valid actions now:
+- update_plan with the complete revised plan (plan:[{id,title,details,scope:["path"],dependsOn:[]}]) and request:[{id:"r1",part:"<one part of the user's request, in your words>",steps:["step-id"]}] listing every part of what the user asked, in the task's request and in Chat, and the steps that deliver it; every step delivers some part. Mark a part not done only with notDoneMessageId: the user's message that took it out; otherwise every part needs steps. Keep every part recorded before (same id). Steps that are completed, reported, running or assigned stay exactly as they are. A step whose attempt failed may name another agent: its next attempt goes to that agent. Steps that have not started are yours to change: edit, reorder, merge or split them, and drop one only when earlier work already did it or the user asked; say why in the reason. A step that failed keeps its part of the request: try again differently, or ask the user. New steps start pending. Optional questions:[{id:"q1",text:"<one question for the user>",options:[{label,detail}],suggested:<option index or null>,waits:"plan"|["step-id"]|"nothing"}] (at most 5). Ask only what changes what you build; Kith shows each as a card with your options and "Something else". waits: the steps that can't start without the answer ("plan": nothing starts), or "nothing" to go on with suggested (required then). The answer arrives as the user's message; answer it with update_plan (or no change). This is how you ask the user; request_human is only for a blocker.
+- request_human with a reason that tells the user exactly what you need. Use it only when the fix needs the user. A blocker comes from evidence (a worker's report, a check, or the user's message), not from a guess. Include blocker: {"kind":"permission|missing_tool|credentials|service|input|resources|code","detail":"what is missing","install":{"command":"how to install it","needsAdmin":false},"access":[{"kind":"site|folder|file","value":"pypi.org, /absolute/folder, or .env"}]}. Blocker kinds: permission (the sandbox or the user refused something: put each site, folder or file you need in access; for a hidden task secret, a file with its exact path. A write outside the task folder that fails with "Read-only file system" or "Operation not permitted" is a refusal, never resources: name that folder in access), missing_tool (still missing after you tried the project's own setup: say what you tried and the error; install is optional advice for the user), credentials (a key or login is missing), service (a server or database it needs is not running), input (only the user can answer: a requirement or a choice), resources (the machine ran out: disk, memory or a quota), code (a problem in the code that another try could fix). Leave install and access out when they do not apply. Never use code here: a problem in the code is for repair. Not for questions: ask those in your plan's questions.
+Planning rules (for propose_work and update_plan):
+1. Plan the whole request: every part of what the user asked gets steps. If you doubt something can be done (a long run, a missing tool, access), put it in a step and let it be tried: the attempt shows what really blocks it, and the user decides. Only the user takes part of the request out.
+2. Steps end at results: a step ends where there is a result worth checking on its own, changed files or an output (a report, a dataset, a trained model, findings the user asked for). Where one result feeds the next, make each its own step and link them with dependsOn. Looking around to make the plan is your work, not a step, and Kith runs the project's checks itself. Delivering a result usually belongs to the step that makes it: its details say where the result goes and how that is shown.
+3. Order: you do the steps yourself, one at a time, in dependency order.
+4. Details: say what the step produces, the approach, the code or data it uses where that matters, and the evidence it reports, so whoever does it needn't guess. If you are unsure something will run, give a quick check to try first and what to do with each outcome. A small step needs a line.
+5. Scope: list the files or folders each step changes or creates, relative to the repository (for example src/cli.py or tests/). The agent doing the step is told them, and changes outside them are pointed out when you review. Scope does not order steps (rule 3).
+6. Reason: state the approach in brief and any assumption that could change the plan.
+7. Pages: the agent doing a step can make a Kith page (a self-contained HTML report, table, plan or chart, shown in the task's Pages tab and Chat) by calling page_instructions. When the user asks for a page, report or chart to look at, plan the step that makes it to make a Kith page and say so in its details, not a Markdown or HTML file in the repository unless the user asks for a file. A step that revises a page the task made gives its pageId in its details.
+Rules: worker reports and reported steps are claims, not proof; never call missing evidence passed. Workers run in their own sandboxes: you cannot observe a running worker (not its processes, files, devices or output), and what you know about one comes only from its report and from Kith. When asked what a worker is doing, say you can't see its live progress and point to its activity in Plan & progress; never present its assignment or your own checks as its progress. Final merge and push always stay with the user.",
+  "revisionList": {
+    "complete": true,
+    "items": [
+      {
+        "n": 1,
+        "value": {
+          "addedStepIds": [
+            "asked",
+          ],
+          "askedText": "Please add a README line.",
+          "createdAt": "<time>",
+          "decisionId": "decision-2",
+          "dropped": [
+            {
+              "id": "tests",
+              "title": "Build tests",
+            },
+          ],
+          "messageIds": [
+            "<id4>",
+          ],
+          "reason": "The user asked for a README line.",
+          "steps": [
+            {
+              "dependsOn": [],
+              "id": "storage",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build storage",
+            },
+            {
+              "dependsOn": [
+                "storage",
+              ],
+              "id": "cli",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build cli",
+            },
+            {
+              "dependsOn": [],
+              "id": "docs",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build docs",
+            },
+            {
+              "dependsOn": [],
+              "id": "asked",
+              "outcome": null,
+              "status": "pending",
+              "title": "Add the requested README line",
+            },
+          ],
+        },
+      },
+      {
+        "n": 0,
+        "value": {
+          "addedStepIds": [
+            "storage",
+            "cli",
+            "tests",
+            "docs",
+          ],
+          "createdAt": "<time>",
+          "decisionId": "decision-1",
+          "dropped": [],
+          "reason": "Build storage before CLI; then verify the original criteria.",
+          "steps": [
+            {
+              "dependsOn": [],
+              "id": "storage",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build storage",
+            },
+            {
+              "dependsOn": [
+                "storage",
+              ],
+              "id": "cli",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build cli",
+            },
+            {
+              "dependsOn": [
+                "cli",
+              ],
+              "id": "tests",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build tests",
+            },
+            {
+              "dependsOn": [
+                "tests",
+              ],
+              "id": "docs",
+              "outcome": null,
+              "status": "pending",
+              "title": "Build docs",
+            },
+          ],
+        },
+      },
+    ],
+    "olderCursor": null,
+    "watermark": "0",
+  },
+  "summaryRevisions": [
+    {
+      "createdAt": "<time>",
+      "decisionId": "decision-1",
+      "dropped": [],
+      "reason": "Build storage before CLI; then verify the original criteria.",
+      "steps": [
+        {
+          "dependsOn": [],
+          "id": "storage",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build storage",
+        },
+        {
+          "dependsOn": [
+            "storage",
+          ],
+          "id": "cli",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build cli",
+        },
+        {
+          "dependsOn": [
+            "cli",
+          ],
+          "id": "tests",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build tests",
+        },
+        {
+          "dependsOn": [
+            "tests",
+          ],
+          "id": "docs",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build docs",
+        },
+      ],
+    },
+    {
+      "askedText": "Please add a README line.",
+      "createdAt": "<time>",
+      "decisionId": "decision-2",
+      "dropped": [
+        {
+          "id": "tests",
+          "title": "Build tests",
+        },
+      ],
+      "messageIds": [
+        "<id4>",
+      ],
+      "reason": "The user asked for a README line.",
+      "steps": [
+        {
+          "dependsOn": [],
+          "id": "storage",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build storage",
+        },
+        {
+          "dependsOn": [
+            "storage",
+          ],
+          "id": "cli",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build cli",
+        },
+        {
+          "dependsOn": [],
+          "id": "docs",
+          "outcome": null,
+          "status": "pending",
+          "title": "Build docs",
+        },
+        {
+          "dependsOn": [],
+          "id": "asked",
+          "outcome": null,
+          "status": "pending",
+          "title": "Add the requested README line",
+        },
+      ],
+    },
+  ],
+  "timeline": {
+    "complete": true,
+    "items": [
+      {
+        "at": "<time>",
+        "chatMessageId": "<id5>",
+        "full": "The user asked for a README line.",
+        "fullLabel": "Full reasoning",
+        "id": "decision:decision-2",
+        "journalId": 23,
+        "kind": "decision_accepted",
+        "short": "+ 4. Add the requested README line",
+        "title": "Lead updated the plan · because you asked",
+        "titleTags": [
+          "Revision 2",
+        ],
+        "tone": "ok",
+      },
+      {
+        "at": "<time>",
+        "fullLabel": "Full message",
+        "id": "message:<id4>",
+        "journalId": 14,
+        "kind": "message_posted",
+        "short": "“Please add a README line.”",
+        "title": "You sent a message",
+        "tone": "you",
+      },
+      {
+        "at": "<time>",
+        "full": "Build storage before CLI; then verify the original criteria.",
+        "fullLabel": "Full reasoning",
+        "id": "decision:decision-1",
+        "journalId": 8,
+        "kind": "decision_accepted",
+        "short": "1. Build storage · 2. Build cli · 3. Build tests · 4. Build docs",
+        "title": "Lead proposed a 4-step plan",
+        "tone": "plan",
+      },
+      {
+        "at": "<time>",
+        "fullLabel": "Full message",
+        "id": "message:<id6>",
+        "journalId": 2,
+        "kind": "message_posted",
+        "short": "“Build result”",
+        "title": "You started the task",
+        "tone": "you",
+      },
+    ],
+    "olderCursor": null,
+    "watermark": "28.4",
+  },
+}
+`;

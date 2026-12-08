@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Printable report</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; color: #222; }
+  section { margin-bottom: 32px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #999; padding: 4px 8px; text-align: left; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  svg { max-width: 100%; }
+  @media print { section { break-inside: auto; } h2 { break-after: avoid; } }
+</style>
+</head>
+<body>
+<script type="application/json" id="kith-page">{"title":"Printable report","summary":"A report that should print well: a chart, a diagram and a long table.","sections":["chart","flow","table"]}</script>
+<section id="chart">
+  <h2>Quarterly totals</h2>
+  <svg viewBox="0 0 380 210" width="380" height="210" role="img" aria-label="Bar chart of quarterly totals">
+    <rect x="20" y="112.8" width="50" height="67.2" fill="#3b6ea5"/><text x="45" y="198" text-anchor="middle" font-size="12">Q1</text>
+    <rect x="90" y="72.8" width="50" height="107.2" fill="#3b6ea5"/><text x="115" y="198" text-anchor="middle" font-size="12">Q2</text>
+    <rect x="160" y="132" width="50" height="48" fill="#3b6ea5"/><text x="185" y="198" text-anchor="middle" font-size="12">Q3</text>
+    <rect x="230" y="39.19999999999999" width="50" height="140.8" fill="#3b6ea5"/><text x="255" y="198" text-anchor="middle" font-size="12">Q4</text>
+    <rect x="300" y="92" width="50" height="88" fill="#3b6ea5"/><text x="325" y="198" text-anchor="middle" font-size="12">Q5</text>
+  </svg>
+</section>
+<section id="flow">
+  <h2>How a page is handled</h2>
+  <ol class="steps">
+    <li>Ingest</li>
+    <li>Validate</li>
+    <li>Archive</li>
+  </ol>
+  <div class="diagram"></div>
+</section>
+<section id="table">
+  <h2>All items</h2>
+  <table>
+    <thead><tr><th>Item</th><th>Score</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td>Item 001</td><td>0</td><td>open</td></tr>
+      <tr><td>Item 002</td><td>37</td><td>done</td></tr>
+      <tr><td>Item 003</td><td>74</td><td>held</td></tr>
+      <tr><td>Item 004</td><td>11</td><td>open</td></tr>
+      <tr><td>Item 005</td><td>48</td><td>done</td></tr>
+      <tr><td>Item 006</td><td>85</td><td>held</td></tr>
+      <tr><td>Item 007</td><td>22</td><td>open</td></tr>
+      <tr><td>Item 008</td><td>59</td><td>done</td></tr>
+      <tr><td>Item 009</td><td>96</td><td>held</td></tr>
+      <tr><td>Item 010</td><td>33</td><td>open</td></tr>
+      <tr><td>Item 011</td><td>70</td><td>done</td></tr>
+      <tr><td>Item 012</td><td>7</td><td>held</td></tr>
+      <tr><td>Item 013</td><td>44</td><td>open</td></tr>
+      <tr><td>Item 014</td><td>81</td><td>done</td></tr>
+      <tr><td>Item 015</td><td>18</td><td>held</td></tr>
+      <tr><td>Item 016</td><td>55</td><td>open</td></tr>
+      <tr><td>Item 017</td><td>92</td><td>done</td></tr>
+      <tr><td>Item 018</td><td>29</td><td>held</td></tr>
+      <tr><td>Item 019</td><td>66</td><td>open</td></tr>
+      <tr><td>Item 020</td><td>3</td><td>done</td></tr>
+      <tr><td>Item 021</td><td>40</td><td>held</td></tr>
+      <tr><td>Item 022</td><td>77</td><td>open</td></tr>
+      <tr><td>Item 023</td><td>14</td><td>done</td></tr>
+      <tr><td>Item 024</td><td>51</td><td>held</td></tr>
+      <tr><td>Item 025</td><td>88</td><td>open</td></tr>
+      <tr><td>Item 026</td><td>25</td><td>done</td></tr>
+      <tr><td>Item 027</td><td>62</td><td>held</td></tr>
+      <tr><td>Item 028</td><td>99</td><td>open</td></tr>
+      <tr><td>Item 029</td><td>36</td><td>done</td></tr>
+      <tr><td>Item 030</td><td>73</td><td>held</td></tr>
+      <tr><td>Item 031</td><td>10</td><td>open</td></tr>
+      <tr><td>Item 032</td><td>47</td><td>done</td></tr>
+      <tr><td>Item 033</td><td>84</td><td>held</td></tr>
+      <tr><td>Item 034</td><td>21</td><td>open</td></tr>
+      <tr><td>Item 035</td><td>58</td><td>done</td></tr>
+      <tr><td>Item 036</td><td>95</td><td>held</td></tr>
+      <tr><td>Item 037</td><td>32</td><td>open</td></tr>
+      <tr><td>Item 038</td><td>69</td><td>done</td></tr>
+      <tr><td>Item 039</td><td>6</td><td>held</td></tr>
+      <tr><td>Item 040</td><td>43</td><td>open</td></tr>
+      <tr><td>Item 041</td><td>80</td><td>done</td></tr>
+      <tr><td>Item 042</td><td>17</td><td>held</td></tr>
+      <tr><td>Item 043</td><td>54</td><td>open</td></tr>
+      <tr><td>Item 044</td><td>91</td><td>done</td></tr>
+      <tr><td>Item 045</td><td>28</td><td>held</td></tr>
+      <tr><td>Item 046</td><td>65</td><td>open</td></tr>
+      <tr><td>Item 047</td><td>2</td><td>done</td></tr>
+      <tr><td>Item 048</td><td>39</td><td>held</td></tr>
+      <tr><td>Item 049</td><td>76</td><td>open</td></tr>
+      <tr><td>Item 050</td><td>13</td><td>done</td></tr>
+      <tr><td>Item 051</td><td>50</td><td>held</td></tr>
+      <tr><td>Item 052</td><td>87</td><td>open</td></tr>
+      <tr><td>Item 053</td><td>24</td><td>done</td></tr>
+      <tr><td>Item 054</td><td>61</td><td>held</td></tr>
+      <tr><td>Item 055</td><td>98</td><td>open</td></tr>
+      <tr><td>Item 056</td><td>35</td><td>done</td></tr>
+      <tr><td>Item 057</td><td>72</td><td>held</td></tr>
+      <tr><td>Item 058</td><td>9</td><td>open</td></tr>
+      <tr><td>Item 059</td><td>46</td><td>done</td></tr>
+      <tr><td>Item 060</td><td>83</td><td>held</td></tr>
+      <tr><td>Item 061</td><td>20</td><td>open</td></tr>
+      <tr><td>Item 062</td><td>57</td><td>done</td></tr>
+      <tr><td>Item 063</td><td>94</td><td>held</td></tr>
+      <tr><td>Item 064</td><td>31</td><td>open</td></tr>
+      <tr><td>Item 065</td><td>68</td><td>done</td></tr>
+      <tr><td>Item 066</td><td>5</td><td>held</td></tr>
+      <tr><td>Item 067</td><td>42</td><td>open</td></tr>
+      <tr><td>Item 068</td><td>79</td><td>done</td></tr>
+      <tr><td>Item 069</td><td>16</td><td>held</td></tr>
+      <tr><td>Item 070</td><td>53</td><td>open</td></tr>
+      <tr><td>Item 071</td><td>90</td><td>done</td></tr>
+      <tr><td>Item 072</td><td>27</td><td>held</td></tr>
+      <tr><td>Item 073</td><td>64</td><td>open</td></tr>
+      <tr><td>Item 074</td><td>1</td><td>done</td></tr>
+      <tr><td>Item 075</td><td>38</td><td>held</td></tr>
+      <tr><td>Item 076</td><td>75</td><td>open</td></tr>
+      <tr><td>Item 077</td><td>12</td><td>done</td></tr>
+      <tr><td>Item 078</td><td>49</td><td>held</td></tr>
+      <tr><td>Item 079</td><td>86</td><td>open</td></tr>
+      <tr><td>Item 080</td><td>23</td><td>done</td></tr>
+      <tr><td>Item 081</td><td>60</td><td>held</td></tr>
+      <tr><td>Item 082</td><td>97</td><td>open</td></tr>
+      <tr><td>Item 083</td><td>34</td><td>done</td></tr>
+      <tr><td>Item 084</td><td>71</td><td>held</td></tr>
+      <tr><td>Item 085</td><td>8</td><td>open</td></tr>
+      <tr><td>Item 086</td><td>45</td><td>done</td></tr>
+      <tr><td>Item 087</td><td>82</td><td>held</td></tr>
+      <tr><td>Item 088</td><td>19</td><td>open</td></tr>
+      <tr><td>Item 089</td><td>56</td><td>done</td></tr>
+      <tr><td>Item 090</td><td>93</td><td>held</td></tr>
+      <tr><td>Item 091</td><td>30</td><td>open</td></tr>
+      <tr><td>Item 092</td><td>67</td><td>done</td></tr>
+      <tr><td>Item 093</td><td>4</td><td>held</td></tr>
+      <tr><td>Item 094</td><td>41</td><td>open</td></tr>
+      <tr><td>Item 095</td><td>78</td><td>done</td></tr>
+      <tr><td>Item 096</td><td>15</td><td>held</td></tr>
+      <tr><td>Item 097</td><td>52</td><td>open</td></tr>
+      <tr><td>Item 098</td><td>89</td><td>done</td></tr>
+      <tr><td>Item 099</td><td>26</td><td>held</td></tr>
+      <tr><td>Item 100</td><td>63</td><td>open</td></tr>
+      <tr><td>Item 101</td><td>0</td><td>done</td></tr>
+      <tr><td>Item 102</td><td>37</td><td>held</td></tr>
+      <tr><td>Item 103</td><td>74</td><td>open</td></tr>
+      <tr><td>Item 104</td><td>11</td><td>done</td></tr>
+      <tr><td>Item 105</td><td>48</td><td>held</td></tr>
+      <tr><td>Item 106</td><td>85</td><td>open</td></tr>
+      <tr><td>Item 107</td><td>22</td><td>done</td></tr>
+      <tr><td>Item 108</td><td>59</td><td>held</td></tr>
+      <tr><td>Item 109</td><td>96</td><td>open</td></tr>
+      <tr><td>Item 110</td><td>33</td><td>done</td></tr>
+      <tr><td>Item 111</td><td>70</td><td>held</td></tr>
+      <tr><td>Item 112</td><td>7</td><td>open</td></tr>
+      <tr><td>Item 113</td><td>44</td><td>done</td></tr>
+      <tr><td>Item 114</td><td>81</td><td>held</td></tr>
+      <tr><td>Item 115</td><td>18</td><td>open</td></tr>
+      <tr><td>Item 116</td><td>55</td><td>done</td></tr>
+      <tr><td>Item 117</td><td>92</td><td>held</td></tr>
+      <tr><td>Item 118</td><td>29</td><td>open</td></tr>
+      <tr><td>Item 119</td><td>66</td><td>done</td></tr>
+      <tr><td>Item 120</td><td>3</td><td>held</td></tr>
+      <tr><td>Item 121</td><td>40</td><td>open</td></tr>
+      <tr><td>Item 122</td><td>77</td><td>done</td></tr>
+      <tr><td>Item 123</td><td>14</td><td>held</td></tr>
+      <tr><td>Item 124</td><td>51</td><td>open</td></tr>
+      <tr><td>Item 125</td><td>88</td><td>done</td></tr>
+      <tr><td>Item 126</td><td>25</td><td>held</td></tr>
+      <tr><td>Item 127</td><td>62</td><td>open</td></tr>
+      <tr><td>Item 128</td><td>99</td><td>done</td></tr>
+      <tr><td>Item 129</td><td>36</td><td>held</td></tr>
+      <tr><td>Item 130</td><td>73</td><td>open</td></tr>
+      <tr><td>Item 131</td><td>10</td><td>done</td></tr>
+      <tr><td>Item 132</td><td>47</td><td>held</td></tr>
+      <tr><td>Item 133</td><td>84</td><td>open</td></tr>
+      <tr><td>Item 134</td><td>21</td><td>done</td></tr>
+      <tr><td>Item 135</td><td>58</td><td>held</td></tr>
+      <tr><td>Item 136</td><td>95</td><td>open</td></tr>
+      <tr><td>Item 137</td><td>32</td><td>done</td></tr>
+      <tr><td>Item 138</td><td>69</td><td>held</td></tr>
+      <tr><td>Item 139</td><td>6</td><td>open</td></tr>
+      <tr><td>Item 140</td><td>43</td><td>done</td></tr>
+      <tr><td>Item 141</td><td>80</td><td>held</td></tr>
+      <tr><td>Item 142</td><td>17</td><td>open</td></tr>
+      <tr><td>Item 143</td><td>54</td><td>done</td></tr>
+      <tr><td>Item 144</td><td>91</td><td>held</td></tr>
+      <tr><td>Item 145</td><td>28</td><td>open</td></tr>
+      <tr><td>Item 146</td><td>65</td><td>done</td></tr>
+      <tr><td>Item 147</td><td>2</td><td>held</td></tr>
+      <tr><td>Item 148</td><td>39</td><td>open</td></tr>
+      <tr><td>Item 149</td><td>76</td><td>done</td></tr>
+      <tr><td>Item 150</td><td>13</td><td>held</td></tr>
+    </tbody>
+  </table>
+</section>
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  var steps = Array.prototype.map.call(document.querySelectorAll("#flow .steps li"), function (li) {
+    return li.textContent;
+  });
+  var svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 " + (steps.length * 180) + " 80");
+  svg.setAttribute("width", String(steps.length * 180));
+  svg.setAttribute("height", "80");
+  steps.forEach(function (name, i) {
+    var g = document.createElementNS(NS, "g");
+    var box = document.createElementNS(NS, "rect");
+    box.setAttribute("x", String(10 + i * 180));
+    box.setAttribute("y", "15");
+    box.setAttribute("width", "140");
+    box.setAttribute("height", "50");
+    box.setAttribute("rx", "8");
+    box.setAttribute("fill", "#e8eef6");
+    box.setAttribute("stroke", "#3b6ea5");
+    var label = document.createElementNS(NS, "text");
+    label.setAttribute("x", String(80 + i * 180));
+    label.setAttribute("y", "45");
+    label.setAttribute("text-anchor", "middle");
+    label.setAttribute("font-size", "13");
+    label.textContent = "Drawn: " + name;
+    g.appendChild(box);
+    g.appendChild(label);
+    if (i < steps.length - 1) {
+      var arrow = document.createElementNS(NS, "line");
+      arrow.setAttribute("x1", String(150 + i * 180));
+      arrow.setAttribute("y1", "40");
+      arrow.setAttribute("x2", String(190 + i * 180));
+      arrow.setAttribute("y2", "40");
+      arrow.setAttribute("stroke", "#3b6ea5");
+      arrow.setAttribute("stroke-width", "2");
+      g.appendChild(arrow);
+    }
+    svg.appendChild(g);
+  });
+  document.querySelector("#flow .diagram").appendChild(svg);
+})();
+</script>
+</body>
+</html>
