@@ -2375,9 +2375,17 @@ describe("a website question the turn did not wait for", () => {
       emit({ type: "message.delta", text: "The site says hello.", itemId: null });
       done(emit);
     });
+    // Answer only once the turn waits on the question: Kith joins it to the open question after
+    // the site's address check, so no fixed delay is sure to be long enough on a slow machine.
+    const waits = deferred();
+    const ask = t.service.questions.ask.bind(t.service.questions);
+    t.service.questions.ask = (...args) => {
+      const answer = ask(...args);
+      waits.resolve();
+      return answer;
+    };
     t.sessions.post(page.id, "Again.");
-    await until(() => t.sessions.running(page.id), "the second turn");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waits.promise;
     t.service.answerQuestion(page.id, t.service.question(page.id)!.id, "task");
     await t.idle(page.id);
     expect(answers).toEqual([{ allow: true, scope: "session" }]);
