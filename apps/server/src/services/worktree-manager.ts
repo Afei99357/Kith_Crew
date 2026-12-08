@@ -85,6 +85,11 @@ export class WorktreeManager {
   ) => Promise<{ outputs: number; unplaced: number; unplacedBytes: number }>;
   private readonly reclaiming = new Map<string, Promise<unknown>>();
 
+  /** Waits for the old-folder removals running in the background (Kith waits before it stops). */
+  async settle(): Promise<void> {
+    await Promise.allSettled([...this.reclaiming.values()]);
+  }
+
   branchName(task: Task): string {
     const shortId = task.id.replace(/^tsk_/, "").slice(0, 8);
     const slug = task.title

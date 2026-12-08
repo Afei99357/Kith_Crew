@@ -2456,7 +2456,17 @@ describe("a website question the turn did not wait for", () => {
       const sandbox = t.sandboxes.at(-1)!;
       void sandbox.ask({ id: "a", kind: "network", host: "one.example.invalid", port: 443 });
       void sandbox.ask({ id: "b", kind: "network", host: "two.example.invalid", port: 443 });
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      // Both are recorded after the site's address check: wait for them, not a fixed time.
+      const asked = (host: string) =>
+        t.service
+          .list()
+          .some((page) =>
+            t.service.questions.waitingFor(page.id, (question) => question.resource === host),
+          );
+      await until(
+        () => asked("one.example.invalid") && asked("two.example.invalid"),
+        "both questions",
+      );
       done(emit);
     });
     const page = t.service.create(t.input());

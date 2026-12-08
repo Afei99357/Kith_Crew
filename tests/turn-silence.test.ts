@@ -75,7 +75,7 @@ describe("an agent turn that goes silent", () => {
     ).json()) as Array<{ text: string }>;
     const chat = messages.find((entry) => entry.text.startsWith("Working on it: {"))!;
     expect(chat.text).toBe(
-      "Working on it: {\n\nNo reply from Codex for 1 s. Resuming the conversation.",
+      `Working on it: {\n\nNo reply from Codex for ${Math.max(1, Math.round(LIMIT / 1000))} s. Resuming the conversation.`,
     );
     const state = ctx.app.coordinator.context(ctx.taskId)!;
     // Not a retry and not a turn without progress.

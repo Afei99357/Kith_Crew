@@ -2496,6 +2496,8 @@ export async function createApp(
     await coordinator.shutdown();
     await pages.renderer.close();
     await startup.catch(() => {});
+    // An old-folder removal may still be running: it uses the database and the repository.
+    await worktrees.settle();
     db.close();
     lock.release();
   }
