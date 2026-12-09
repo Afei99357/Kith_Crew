@@ -152,6 +152,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Claude Code's sign-in token for Kith's sessions (macOS); the token itself never comes back. */
+export interface ClaudeTokenStatus {
+  /** Kith's Claude Code sessions sign in with a token here. */
+  used: boolean;
+  saved: boolean;
+  savedAt: string | null;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const raw = body instanceof Blob;
   const response = await fetch(path, {
@@ -1309,6 +1317,10 @@ export const api = {
   providerSettings: () => request<ProviderSettings>("GET", "/api/settings/providers"),
   updateProviderSettings: (body: Partial<ProviderSettings>) =>
     request<ProviderSettings>("PATCH", "/api/settings/providers", body),
+  claudeToken: () => request<ClaudeTokenStatus>("GET", "/api/settings/claude-token"),
+  saveClaudeToken: (token: string) =>
+    request<ClaudeTokenStatus>("PUT", "/api/settings/claude-token", { token }),
+  clearClaudeToken: () => request<ClaudeTokenStatus>("DELETE", "/api/settings/claude-token"),
   diagnostics: () => request<Record<string, unknown>>("GET", "/api/diagnostics"),
   updates: () => request<UpdateStatus>("GET", "/api/settings/updates"),
   setUpdateCheck: (check: boolean) =>

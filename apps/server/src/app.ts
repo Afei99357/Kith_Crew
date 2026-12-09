@@ -104,6 +104,13 @@ import { AgentService } from "./services/agent-service.js";
 import { ChatBridge, type ConnectorFactory } from "./services/chat/chat-bridge.js";
 import { DiscordConnector } from "./services/chat/discord-connector.js";
 import { SlackConnector } from "./services/chat/slack-connector.js";
+import {
+  claudeTokenLogin,
+  claudeTokenSavedAt,
+  clearClaudeToken,
+  readClaudeToken,
+  saveClaudeToken,
+} from "./services/claude-token.js";
 import { DiskUsageService } from "./services/disk-usage.js";
 import { FilesystemService } from "./services/filesystem-service.js";
 import { GitService } from "./services/git-service.js";
@@ -2381,6 +2388,44 @@ export async function createApp(
       }
     }
     sendJson(res, 200, updated);
+  });
+
+  // Claude Code's sign-in token for Kith's sessions, where Kith uses one (macOS). The token
+  // itself is never sent back.
+  const claudeTokenStatus = () => ({
+    used: claudeTokenLogin(config),
+    saved: readClaudeToken(config) !== null,
+    savedAt: claudeTokenSavedAt(config),
+  });
+  router.get("/api/settings/claude-token", ({ res }) => {
+    sendJson(res, 200, claudeTokenStatus());
+  });
+  router.put("/api/settings/claude-token", async ({ res, body }) => {
+    const input = parse(z.object({ token: z.string().max(4000) }), body);
+    if (!claudeTokenLogin(config))
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Kith's Claude Code agents use Claude Code's own login here.",
+      );
+    const previous = readClaudeToken(config);
+    saveClaudeToken(config, input.token);
+    // Kept only once Claude Code accepts it.
+    const checked = await runtimes.refreshRuntime("claude");
+    if (checked.account.state !== "signed-in") {
+      if (previous) saveClaudeToken(config, previous);
+      else clearClaudeToken(config);
+      await runtimes.refreshRuntime("claude");
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Claude Code didn't accept this token. Run claude setup-token again and paste the token it prints.",
+      );
+    }
+    sendJson(res, 200, claudeTokenStatus());
+  });
+  router.delete("/api/settings/claude-token", async ({ res }) => {
+    clearClaudeToken(config);
+    await runtimes.refreshRuntime("claude");
+    sendJson(res, 200, claudeTokenStatus());
   });
 
   router.get("/api/diagnostics", ({ res }) => {

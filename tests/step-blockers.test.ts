@@ -16,7 +16,11 @@ import type {
 import { HarnessError } from "@kith/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../apps/server/src/app.js";
-import { BLOCKER_KINDS_TEXT, stepStop } from "../apps/server/src/orchestration/step-blockers.js";
+import {
+  BLOCKER_KINDS_TEXT,
+  neverOpenedNote,
+  stepStop,
+} from "../apps/server/src/orchestration/step-blockers.js";
 import {
   networkAsk,
   type prepareSessionSandbox,
@@ -318,6 +322,86 @@ describe("blocked steps", () => {
       workerId: "w1",
       access: [{ kind: "folder", value: uv }],
     });
+  });
+
+  it("a refusal only of places Kith never opens goes back to the agent, not the user", () => {
+    const task = "/work/task";
+    const git = {
+      kind: "permission" as const,
+      detail: "git commit could not write .git/worktrees/w1/index.lock",
+      access: [{ kind: "folder" as const, value: "/repo/.git/worktrees/w1" }],
+    };
+    expect(stepStop("do", "w1", [git], [], task)).toBeNull();
+    expect(neverOpenedNote([git], [], task, false)).toBe(
+      "Kith note: /repo/.git/worktrees/w1 is never opened to agents (Git's internal folders and protected folders stay read-only, and no approval opens them). Do the step another way that does not write there.",
+    );
+    const claude = { ...git, access: [{ kind: "folder" as const, value: `${homedir()}/.claude` }] };
+    expect(neverOpenedNote([claude], [], task, false)).toMatch(/^Kith note: ~\/\.claude is never/);
+    // The user denied something in the attempt: theirs to decide, so the step still stops.
+    expect(neverOpenedNote([git], [], task, true)).toBeNull();
+    expect(stepStop("do", "w1", [git], [], task, [], true)!.message).toMatch(
+      /^Step "do" stopped: it needs to write \/repo\/\.git\/worktrees\/w1, which Kith never opens/,
+    );
+    // Something the user could allow was refused too: it stops and asks.
+    const withSite = [{ kind: "site" as const, value: "pypi.org" }];
+    expect(neverOpenedNote([git], withSite, task, false)).toBeNull();
+    const mixed = { ...git, access: [...git.access, { kind: "folder" as const, value: "/data" }] };
+    expect(neverOpenedNote([mixed], [], task, false)).toBeNull();
+    expect(stepStop("do", "w1", [mixed], [], task)!.action.kind).toBe("permission");
+    // Nothing named, or a folder inside the task: not a never-opened refusal.
+    expect(neverOpenedNote([{ ...git, access: [] }], [], task, false)).toBeNull();
+    const inside = { ...git, access: [{ kind: "folder" as const, value: "src" }] };
+    expect(neverOpenedNote([inside], [], task, false)).toBeNull();
+  });
+
+  it("a step refused only Git's internal folders is reviewed with Kith's note and tried again", async () => {
+    const ctx = await setup();
+    ScriptedLead.turns = [
+      (cwd) => ({
+        outcome: "blocked",
+        summary: "Could not commit.",
+        blockers: [
+          {
+            kind: "permission",
+            detail: "git commit could not write the Git folder",
+            access: [{ kind: "folder", value: join(cwd, ".git") }],
+          },
+        ],
+      }),
+    ];
+    await ctx.start();
+    await ctx.settled("awaiting_review");
+    expect(ScriptedLead.implementations).toBe(2);
+    expect(ctx.state().blocker).toBeNull();
+    const returned = ctx.app.coordinator.core.database.raw
+      .prepare(
+        "SELECT payload_json FROM orchestration_journal WHERE task_id = ? AND kind = 'refusal_returned'",
+      )
+      .all(ctx.task.id) as Array<{ payload_json: string }>;
+    expect(returned).toHaveLength(1);
+    expect(JSON.parse(returned[0]!.payload_json).note).toMatch(/is never opened to agents/);
+  });
+
+  it("a step sent back for Git's internal folders that is refused them again stops naming them", async () => {
+    const ctx = await setup();
+    const refused = (cwd: string) => ({
+      outcome: "blocked",
+      summary: "Could not write the exclude file.",
+      blockers: [
+        {
+          kind: "permission",
+          detail: "the exclude file is read-only",
+          access: [{ kind: "folder", value: join(cwd, ".git", "info") }],
+        },
+      ],
+    });
+    ScriptedLead.turns = [refused, refused, refused];
+    await ctx.start();
+    await ctx.settled("needs_attention");
+    expect(ScriptedLead.implementations).toBe(2);
+    expect(ctx.state().blocker).toMatch(
+      /^Step 1 stopped: it needs to write .*\/\.git\/info, which Kith never opens to agents/,
+    );
   });
 
   it("stops on a non-code blocker without using a retry", async () => {

@@ -23,6 +23,7 @@ import type { HarnessConfig } from "../config.js";
 import type { Logger } from "../logger.js";
 import { executableVersion, resolveExecutable, runCommand } from "../util/process.js";
 import { KITH_VERSION } from "../version.js";
+import { claudeTokenLogin, readClaudeToken } from "./claude-token.js";
 
 const UNKNOWN_ACCOUNT: RuntimeAccount = {
   state: "unknown",
@@ -442,33 +443,46 @@ async function discoverClaude(config: HarnessConfig, logger: Logger): Promise<Ru
   if (!base.available) return base;
   const configRoot = base.configRoot ?? join(homedir(), ".claude");
   const apiKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
-  const status = base.executablePath
-    ? await runCommand(base.executablePath, ["auth", "status", "--json"], {
-        timeoutMs: 15000,
-        // Claude Code's own environment: CLAUDE_CONFIG_DIR only when you set it. On macOS the login
-        // is in the Keychain, under a name that changes when the variable is set at all, even to
-        // the default ~/.claude: setting it would hide a normal login (as the sessions avoid too).
-        env: process.env,
-      }).catch(() => null)
-    : null;
+  // On macOS Kith's sessions sign in with the token you gave Kith, never your Keychain login
+  // (services/claude-token.ts): the check is of that token, and without one Kith can't run them.
+  const tokenLogin = claudeTokenLogin(config) && !apiKey;
+  const token = tokenLogin ? readClaudeToken(config) : null;
+  const status =
+    base.executablePath && !(tokenLogin && !token)
+      ? await runCommand(base.executablePath, ["auth", "status", "--json"], {
+          timeoutMs: 15000,
+          // Claude Code's own environment: CLAUDE_CONFIG_DIR only when you set it. On macOS the login
+          // is in the Keychain, under a name that changes when the variable is set at all, even to
+          // the default ~/.claude: setting it would hide a normal login (as the sessions avoid too).
+          env: token ? { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token } : process.env,
+        }).catch(() => null)
+      : null;
   // Older Claude Code has no `auth status`; fall back to looking for stored credentials.
   const account: RuntimeAccount =
-    (status && claudeAccount(status.stdout)) ??
-    (apiKey
-      ? { state: "signed-in", identity: "API key", detail: null, logins: [] }
-      : existsSync(join(configRoot, ".credentials.json"))
-        ? {
-            state: "unknown",
-            identity: null,
-            detail: "Credentials found; this Claude Code version doesn't say whose.",
-            logins: [],
-          }
-        : {
-            state: "signed-out",
-            identity: null,
-            detail: "No stored Claude Code login and no ANTHROPIC_API_KEY.",
-            logins: [],
-          });
+    tokenLogin && !token
+      ? {
+          state: "signed-out",
+          identity: null,
+          detail:
+            "On macOS, Kith's Claude Code agents sign in with a token: run claude setup-token in Terminal, then paste the token it prints into Kith",
+          logins: [],
+        }
+      : ((status && claudeAccount(status.stdout)) ??
+        (apiKey
+          ? { state: "signed-in", identity: "API key", detail: null, logins: [] }
+          : existsSync(join(configRoot, ".credentials.json"))
+            ? {
+                state: "unknown",
+                identity: null,
+                detail: "Credentials found; this Claude Code version doesn't say whose.",
+                logins: [],
+              }
+            : {
+                state: "signed-out",
+                identity: null,
+                detail: "No stored Claude Code login and no ANTHROPIC_API_KEY.",
+                logins: [],
+              }));
   if (account.state === "signed-out" && apiKey) {
     account.state = "signed-in";
     account.identity = "API key";
@@ -498,6 +512,7 @@ async function discoverClaude(config: HarnessConfig, logger: Logger): Promise<Ru
       status: "configured-but-unverified" as const,
     })),
     account,
+    ...(tokenLogin ? { signInCommand: "claude setup-token" } : {}),
     diagnostics: ["Claude Code detected; runs through the Claude Agent SDK."],
   };
 }

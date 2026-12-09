@@ -22,6 +22,7 @@ import { availableOn, installationDefault, openCodeLabel, openCodeProfiles } fro
 import { ErrorText, Field, Modal, Panel } from "../ui.js";
 import { AgentFilesPanel } from "./AgentFilesPanel.js";
 import { AvailableModels, useModelAccess } from "./AvailableModels.js";
+import { ClaudeTokenLine } from "./ClaudeTokenLine.js";
 import { CodeSnippet } from "./CodeSnippet.js";
 import { UiIcon } from "./Icons.js";
 import { InfoPopover } from "./InfoPopover.js";
@@ -258,6 +259,9 @@ export function GlobalProvidersSettings({
                 onCheck={() => act(check)}
                 showSignIn={!version}
               />
+            ) : null}
+            {installation.available && installation.runtime === "claude" ? (
+              <ClaudeTokenLine onChanged={onChanged} />
             ) : null}
             {installation.available && !isSandboxedRuntime(installation.runtime) ? (
               <div className="provider-account full-only muted small">

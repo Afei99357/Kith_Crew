@@ -40,6 +40,10 @@ function uniqueAccess(access: AccessSubject[]): AccessSubject[] {
   });
 }
 
+/** A folder Kith never opens to agents for writing: Git's internal folders and protected ones. */
+const neverOpened = (folder: string): boolean =>
+  folder.split("/").includes(".git") || inProtectedFolder(folder) !== null;
+
 /**
  * The access a stop can really grant: each folder as an absolute path (a relative one is read
  * from the task's folder, ~ is your home), leaving out folders inside the task's folder, which
@@ -73,7 +77,7 @@ export function grantableAccess(
       const folder = resolve(taskFolder ?? "/", expanded);
       if (taskFolder && inside(resolve(taskFolder), folder)) return [];
       // Never opened for writing (Git's internal folders, protected folders): not offered.
-      if (folder.split("/").includes(".git") || inProtectedFolder(folder)) return [];
+      if (neverOpened(folder)) return [];
       return [{ kind: "folder" as const, value: folder }];
     }),
   );
@@ -113,8 +117,34 @@ export function leadStopAction(
 }
 
 /**
+ * Kith's answer to an agent whose step was refused only places Kith never opens (Git's internal
+ * folders, protected folders), when nothing the user can allow was refused and the user denied
+ * nothing: no approval could help, so the step goes back to the agent with the reason instead of
+ * stopping for the user. Null when the refusal is the user's to decide.
+ */
+export function neverOpenedNote(
+  blockers: WorkerBlocker[],
+  denied: AccessSubject[],
+  taskFolder: string | null,
+  toolDenied: boolean,
+): string | null {
+  const blocker = blockers.find((entry) => entry.kind !== "code");
+  if (blocker?.kind !== "permission" || toolDenied) return null;
+  if (grantableAccess(denied, taskFolder).length) return null;
+  const access = blocker.access ?? [];
+  const folders = access.map((entry) =>
+    entry.kind === "folder" ? resolve(taskFolder ?? "/", expandHome(entry.value.trim())) : null,
+  );
+  if (!folders.length || !folders.every((folder) => folder !== null && neverOpened(folder)))
+    return null;
+  const names = [...new Set(folders.map((folder) => displayFolder(folder!)))].join(", ");
+  return `Kith note: ${names} is never opened to agents (Git's internal folders and protected folders stay read-only, and no approval opens them). Do the step another way that does not write there.`;
+}
+
+/**
  * The stop for an attempt that did not finish, or null when another try may help (a `code`
- * problem). A recorded sandbox denial can explain an unfinished step without a structured stop.
+ * problem, or a refusal only of places Kith never opens: see `neverOpenedNote`). A recorded
+ * sandbox denial can explain an unfinished step without a structured stop.
  */
 export function stepStop(
   stepId: string,
@@ -127,6 +157,11 @@ export function stepStop(
   toolDenied = false,
   /** How the user knows the step ("step 2"); its plan id when not given. */
   stepLabel = `step "${stepId}"`,
+  /**
+   * A refusal only of places Kith never opens goes back to the agent (null); false: it stops,
+   * for a step that was sent back and ended the same way again.
+   */
+  sendBack = true,
 ): StepStop | null {
   const step = stepLabel;
   const Step = step.charAt(0).toUpperCase() + step.slice(1);
@@ -140,6 +175,7 @@ export function stepStop(
     };
   }
   if (!blocker || blocker.kind === "code") return null;
+  if (sendBack && neverOpenedNote(blockers, denied, taskFolder, toolDenied)) return null;
   // The agent's words without their closing period, and as a sentence of their own.
   const clause = blocker.detail
     .trim()

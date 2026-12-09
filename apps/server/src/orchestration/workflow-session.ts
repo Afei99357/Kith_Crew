@@ -89,6 +89,7 @@ import { levelChangeNote, limitsNote, readOnlyGate, sessionLimits } from "./sess
 import {
   BLOCKER_FORMAT,
   BLOCKER_KINDS_TEXT,
+  neverOpenedNote,
   noProgressStop,
   type StepStop,
   stepStop,
@@ -659,11 +660,23 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     const index = host.workflows.get(taskId)?.plan.findIndex((step) => step.id === stepId) ?? -1;
     return index >= 0 ? `step ${index + 1}` : undefined;
   };
+  /** Kith's answer to a refusal no approval can help (see neverOpenedNote), for the step's review. */
+  let kithNote: string | null = null;
   const stopFor = async (
     outcome: string,
     blockers: Parameters<typeof stepStop>[2],
   ): Promise<StepStop | null> => {
     if (!stepId) return null;
+    const toolDenied =
+      blockers.some(({ kind }) => kind === "permission") &&
+      host.repos
+        .listInteractions({ taskId, status: "resolved" })
+        .some(
+          (interaction) =>
+            interaction.attemptId === attemptId &&
+            interaction.kind === "permission" &&
+            ["deny", "reject"].includes(String(interaction.reply?.response)),
+        );
     const stop = stepStop(
       stepId,
       workerId,
@@ -681,24 +694,33 @@ export async function performSession(host: TaskCoordinator, execution: Execution
             ...readOnceFromStop,
           ])
         : [],
-      blockers.some(({ kind }) => kind === "permission") &&
-        host.repos
-          .listInteractions({ taskId, status: "resolved" })
-          .some(
-            (interaction) =>
-              interaction.attemptId === attemptId &&
-              interaction.kind === "permission" &&
-              ["deny", "reject"].includes(String(interaction.reply?.response)),
-          ),
+      toolDenied,
       stepLabel(),
     );
     if (stop) return withDeniedCommand(stop);
+    kithNote = neverOpenedNote(blockers, stopDenials(), cwd, toolDenied);
+    if (kithNote) host.event(taskId, "refusal_returned", { stepId, workerId, note: kithNote });
     const previous = host.workflows.get(taskId)!.lastStepOutcome?.[stepId];
     // What this try changed; a new assignment starting from the same task code that writes the
     // same files gets the same result.
     const result = await host.workspace.contentFingerprint(cwd);
     if (previous?.outcome === outcome && (result === contentBefore || result === previous.result))
-      return noProgressStop(stepId, workerId, outcome, stepLabel());
+      // Sent back for a place Kith never opens and refused it again: the stop names that place.
+      return kithNote
+        ? withDeniedCommand(
+            stepStop(
+              stepId,
+              workerId,
+              blockers,
+              stopDenials(),
+              cwd,
+              [],
+              toolDenied,
+              stepLabel(),
+              false,
+            )!,
+          )
+        : noProgressStop(stepId, workerId, outcome, stepLabel());
     host.workflows.mutate(taskId, generation, (value) => {
       value.lastStepOutcome = {
         ...value.lastStepOutcome,
@@ -2034,7 +2056,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
         const stop = await stopFor(workerReport.outcome, workerReport.blockers);
         if (stop) throw new StepStopError(stop);
         throw new Error(
-          `Worker reported ${workerReport.outcome}: ${workerReport.summary}; ${describeBlockers(workerReport.blockers)}`,
+          `Worker reported ${workerReport.outcome}: ${workerReport.summary}; ${describeBlockers(workerReport.blockers)}${kithNote ? `\n${kithNote}` : ""}`,
         );
       }
       if (stepId && host.workflows.get(taskId)!.lastStepOutcome?.[stepId])
@@ -2137,6 +2159,14 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       else if (implementationReport.outcome !== "done") {
         const stop = await stopFor(implementationReport.outcome, implementationReport.blockers);
         if (stop) host.block(taskId, stop.message, stop.action);
+        else if (kithNote) {
+          const note = kithNote;
+          // The lead reviews its step with Kith's answer beside the agent's report.
+          host.workflows.mutate(taskId, generation, (value) => {
+            const step = value.plan.find((entry) => entry.id === stepId);
+            if (step) step.outcome = `${step.outcome ?? ""}\n${note}`.slice(-10000);
+          });
+        }
       } else if (stepId && host.workflows.get(taskId)!.lastStepOutcome?.[stepId])
         host.workflows.mutate(taskId, generation, (value) => {
           delete value.lastStepOutcome![stepId];

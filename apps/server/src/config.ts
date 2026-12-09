@@ -24,6 +24,12 @@ export interface HarnessConfig {
   maxPayloadBytes: number;
   defaultMemoryReserveMb: number;
   eventRetention: number;
+  /**
+   * Kith's Claude Code sessions sign in with a token from `claude setup-token` (services/
+   * claude-token.ts): on macOS, where Claude Code's own login is in the Keychain the sandbox keeps
+   * closed. KITH_CLAUDE_TOKEN_LOGIN=1 or 0 overrides.
+   */
+  claudeTokenLogin: boolean;
 }
 
 function envInt(name: string, fallback: number): number {
@@ -98,6 +104,11 @@ export function loadConfig(overrides: Partial<HarnessConfig> = {}): HarnessConfi
     defaultMemoryReserveMb:
       overrides.defaultMemoryReserveMb ?? envInt("KITH_MEMORY_RESERVE_MB", 2048),
     eventRetention: overrides.eventRetention ?? envInt("KITH_EVENT_RETENTION", 20000),
+    claudeTokenLogin:
+      overrides.claudeTokenLogin ??
+      (process.env.KITH_CLAUDE_TOKEN_LOGIN
+        ? process.env.KITH_CLAUDE_TOKEN_LOGIN === "1"
+        : process.platform === "darwin"),
   };
   if (config.pagesPort === config.port && config.port !== 0) {
     throw new HarnessError(

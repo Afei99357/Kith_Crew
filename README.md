@@ -73,7 +73,7 @@ A single agent in a terminal is good at one conversation. Kith adds what that do
 | **Node.js** | 22.18+ in the 22 line, or 23.6+ | 22.18+ in the 22 line, or 23.6+ | Not supported |
 | **Git** | 2.38+ | 2.38+ (Apple's Git from older Command Line Tools is too old: `brew install git`) | |
 | **Sandbox** | `bubblewrap`, `socat` and `ripgrep` | Built in (Seatbelt) | |
-| **Agent CLI** | At least one, signed in | At least one, signed in (Claude Code is not supported on macOS yet) | |
+| **Agent CLI** | At least one, signed in | At least one, signed in (Claude Code also needs a sign-in token on macOS: see below) | |
 
 Kith uses Node's built-in SQLite, and its helper processes need type stripping, which is on by
 default from these Node versions. On an older Node, `kithcrew` says so and stops.
@@ -332,8 +332,8 @@ merge, and it never changes your project.
 - **Pages from a task.** A task's agents can make pages too; they show in the task's **Pages**
   tab, and comments on them go to the task's Chat.
 
-Pages can be made with Codex, Claude Code, OpenCode and pi. On macOS, Claude Code is not
-supported yet, for pages or tasks (see [Platform support](#platform-support)).
+Pages can be made with Codex, Claude Code, OpenCode and pi. On macOS, pages made with Claude Code
+are not tested yet (see [Platform support](#platform-support)).
 
 ### Workflows
 
@@ -690,13 +690,13 @@ stays as it was.
 | | Status | Tested with |
 |---|---|---|
 | **Linux** | **Fully supported** | CachyOS (Arch-based), kernel 7.3, x86_64, Node.js 24.21, Git 2.56, bubblewrap 0.13, socat 1.8, ripgrep 16.0. The npm package was tested here too: packed, installed and started. |
-| **macOS** | **Partly supported** | macOS 27.2 on Apple Silicon, Node.js 24.2, Git 2.56 (Homebrew). The full test suite passes. The npm package was installed and started, and Codex 0.172 ran a task end to end in the sandbox: plan, approval, permission questions, its commit, review. **Claude Code is not supported on macOS yet:** it keeps its login in the Keychain, which Kith's sandbox keeps closed to agents. OpenCode and pi are not tested on macOS yet. |
+| **macOS** | **Partly supported** | macOS 27.2 on Apple Silicon, Node.js 24.2, Git 2.56 (Homebrew). The full test suite passes. The npm package was installed and started, and Codex 0.172 ran a task end to end in the sandbox: plan, approval, permission questions, its commit, review. Claude Code 2.1.332 ran a task the same way. **Claude Code on macOS needs a sign-in token, once:** it keeps its login in the Keychain, which Kith's sandbox keeps closed to agents, so Kith's agents sign in with a token instead. Run `claude setup-token` in Terminal and paste the token it prints into Settings → Providers → Claude Code. Kith keeps it encrypted in its data folder; it lasts about a year, and your own Claude Code login is never read or changed. Sessions signed in this way can't use Remote Control or claude.ai connectors. Pages made with Claude Code, OpenCode and pi are not tested on macOS yet. |
 | **Windows** | **Not supported** | See below. |
 
 | Agent CLI | Tested version |
 |---|---|
 | Codex | 0.171 (Linux), 0.172 (macOS) |
-| Claude Code | 2.1.331 |
+| Claude Code | 2.1.331 (Linux), 2.1.332 (macOS) |
 | OpenCode | 2.4.1 (1.19.x also supported) |
 | pi | 1.5.0 |
 

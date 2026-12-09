@@ -1246,8 +1246,9 @@ export class TaskCoordinator {
     return this.core.permissionChanges(taskId).at(-1)!;
   }
   /**
-   * Change a started task's worker fallback setting. It applies to the next usage limit; running
-   * work is not restarted.
+   * Change a started task's worker fallback setting. It applies from Kith's next check: a step
+   * already waiting on a used-up login goes to the next agent then, without waiting for another
+   * usage limit. Running work is not restarted.
    */
   changeWorkerFallback(taskId: string, value: { enabled: boolean; order: string[] }): void {
     const task = this.repos.getTask(taskId);

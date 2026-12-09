@@ -21,7 +21,8 @@ export default defineConfig({
     testTimeout: 20000 * TIME_SCALE,
     hookTimeout: 20000 * TIME_SCALE,
     pool: "forks",
-    // No Chromium in the default suite: tests that need a renderer pass their own.
-    env: { KITH_PAGE_RENDERER: "off", TMPDIR: realTemp },
+    // No Chromium in the default suite: tests that need a renderer pass their own. Claude Code
+    // signs in as on Linux everywhere (a test of the macOS token turns it on itself).
+    env: { KITH_PAGE_RENDERER: "off", TMPDIR: realTemp, KITH_CLAUDE_TOKEN_LOGIN: "0" },
   },
 });

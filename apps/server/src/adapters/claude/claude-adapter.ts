@@ -35,6 +35,7 @@ import { refusedAction } from "../../orchestration/protected-files.js";
 import { commandSecretFiles } from "../../orchestration/task-paths.js";
 import { failurePayload } from "../../orchestration/usage-limit.js";
 import { isPageHome } from "../../pages/page-home.js";
+import { claudeTokenLogin, readClaudeToken } from "../../services/claude-token.js";
 import { tokenCounts } from "../../services/provider-usage.js";
 import { runtimeConfigRoot } from "../../services/runtime-discovery.js";
 import { processStartTimeMs, resolveExecutable } from "../../util/process.js";
@@ -154,6 +155,19 @@ export class ClaudeAdapter implements AgentRuntimeAdapter {
   private startError: Error | null = null;
 
   constructor(private readonly options: ClaudeAdapterOptions) {}
+
+  /**
+   * Whether this session runs on your default Claude Code login: its own folder (~/.claude, or
+   * your CLAUDE_CONFIG_DIR), or a page session's home made from it; not another login's folder.
+   */
+  private onDefaultLogin(): boolean {
+    const root = this.options.profileConfigRoot;
+    if (!root) return true;
+    const own = runtimeConfigRoot("claude", this.options.config);
+    return (
+      (own !== null && resolve(root) === resolve(own)) || isPageHome(this.options.config, root)
+    );
+  }
 
   private configRoot(): string {
     return (
@@ -282,6 +296,14 @@ export class ClaudeAdapter implements AgentRuntimeAdapter {
         // (and ~/.claude.json next to it), as when run by hand.
         ...(this.options.profileConfigRoot
           ? { CLAUDE_CONFIG_DIR: this.options.profileConfigRoot }
+          : {}),
+        // On macOS your login is in the Keychain, closed to the sandbox: the default login's
+        // sessions sign in with the token you gave Kith (services/claude-token.ts).
+        ...(this.onDefaultLogin() && claudeTokenLogin(this.options.config)
+          ? (() => {
+              const token = readClaudeToken(this.options.config);
+              return token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {};
+            })()
           : {}),
         ...(sandbox ? { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" } : {}),
         // A page session loads none of your claude.ai connectors: they run on Anthropic's side,
