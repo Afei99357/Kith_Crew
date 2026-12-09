@@ -84,10 +84,34 @@ export class WorktreeManager {
     carry: boolean,
   ) => Promise<{ outputs: number; unplaced: number; unplacedBytes: number }>;
   private readonly reclaiming = new Map<string, Promise<unknown>>();
+  private readonly reclaimAgain = new Set<string>();
+
+  /**
+   * Removes a project's old task folders in the background, one run at a time per project. A run
+   * already going may have listed the folders before this one arrived, so one more run follows it.
+   */
+  private reclaimSoon(projectId: string): void {
+    const running = this.reclaiming.get(projectId);
+    if (running) {
+      this.reclaimAgain.add(projectId);
+      return;
+    }
+    this.reclaiming.set(
+      projectId,
+      this.reclaim(projectId)
+        .catch((error) =>
+          this.logger.warn("Removing old task folders failed", { error: String(error) }),
+        )
+        .finally(() => {
+          this.reclaiming.delete(projectId);
+          if (this.reclaimAgain.delete(projectId)) this.reclaimSoon(projectId);
+        }),
+    );
+  }
 
   /** Waits for the old-folder removals running in the background (Kith waits before it stops). */
   async settle(): Promise<void> {
-    await Promise.allSettled([...this.reclaiming.values()]);
+    while (this.reclaiming.size > 0) await Promise.allSettled([...this.reclaiming.values()]);
   }
 
   branchName(task: Task): string {
@@ -186,16 +210,7 @@ export class WorktreeManager {
     const ready = this.repos.getWorktree(worktree.id)!;
     await this.runLifecycleScript(project, ready, task, "setup", project.worktreeSetupScript);
     // Older finished task folders beyond the project's number go now; never in the new task's way.
-    // One at a time per project: a run already going covers this folder's arrival too.
-    if (!this.reclaiming.has(project.id))
-      this.reclaiming.set(
-        project.id,
-        this.reclaim(project.id)
-          .catch((error) =>
-            this.logger.warn("Removing old task folders failed", { error: String(error) }),
-          )
-          .finally(() => this.reclaiming.delete(project.id)),
-      );
+    this.reclaimSoon(project.id);
     return ready;
   }
 

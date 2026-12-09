@@ -160,13 +160,31 @@ describe("how many each project keeps", () => {
     expect(app.worktrees.keepFor(app.repos.getProject(project.id)!)).toBe(4);
   });
 
+  it("a folder made while a removal pass is still running gets a pass of its own", async () => {
+    const { app, project, finished } = await setup();
+    await app.projects.updateProject(project.id, { worktreeRetention: 2 });
+    // Each pass stays busy a while after looking at the folders (a slow disk).
+    const reclaim = app.worktrees.reclaim.bind(app.worktrees);
+    app.worktrees.reclaim = async (...args: Parameters<typeof reclaim>) => {
+      const result = await reclaim(...args);
+      await sleep(400);
+      return result;
+    };
+    const first = await finished();
+    await finished(); // its pass finds two folders, nothing to remove, and is still busy...
+    const third = await finished("draft"); // ...when this one arrives
+    await app.worktrees.settle();
+    expect(existsSync(first.worktree.path)).toBe(false);
+    expect(existsSync(third.worktree.path)).toBe(true);
+  });
+
   it("making a new task folder removes old ones by itself", async () => {
     const { app, project, finished } = await setup();
     await app.projects.updateProject(project.id, { worktreeRetention: 2 });
     const first = await finished();
     await finished();
     const third = await finished("draft");
-    for (let i = 0; i < 100 && existsSync(first.worktree.path); i++) await sleep(20);
+    await app.worktrees.settle();
     expect(existsSync(first.worktree.path)).toBe(false);
     expect(existsSync(third.worktree.path)).toBe(true);
   });
