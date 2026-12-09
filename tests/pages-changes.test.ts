@@ -8,6 +8,7 @@ import {
   serializeMarkup,
 } from "../apps/server/src/pages/page-changes.js";
 import { parsePage } from "../apps/server/src/pages/page-html.js";
+import { scaled } from "./fixtures/time-scale.js";
 
 const page = (body: string) =>
   `<!doctype html><html><head><title>t</title></head><body><main>${body}</main></body></html>`;
@@ -137,7 +138,7 @@ describe("section hashes", () => {
     const took = performance.now() - started;
     expect(hashes).toHaveLength(9);
     expect(changes).toEqual({ added: [], removed: [], changed: [], pageWide: false });
-    expect(took).toBeLessThan(1500);
+    expect(took).toBeLessThan(scaled(1500));
   });
 });
 

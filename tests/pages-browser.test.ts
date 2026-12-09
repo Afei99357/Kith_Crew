@@ -30,6 +30,7 @@ import { AVAILABLE_LIBRARIES, tarFiles } from "../apps/server/src/pages/page-lib
 import { startPageServer } from "../apps/server/src/pages/page-server.js";
 import { submitVersion } from "../apps/server/src/pages/page-store.js";
 import { SAMPLE_PAGE } from "./fixtures/pages/sample-page.js";
+import { until } from "./fixtures/wait.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "pages");
 const REQUIRE_BROWSER = process.env.KITH_REQUIRE_BROWSER === "1";
@@ -416,7 +417,10 @@ describe.skipIf(!browser)("pages in a real browser", () => {
           ),
         `${kith}/api/probe`,
       );
-      await sleep(300);
+      // Kith's answer is reported by the browser a moment after the fetch fails: wait for it
+      // where one is expected; where none is, give a late one time to show up.
+      if (bypassCSP) await until(() => statuses.length > 0, 5000, "Kith's answer");
+      else await sleep(300);
       console.log(
         "[pages-browser] direct tab:",
         JSON.stringify({ bypassCSP, origin, result, statuses }),

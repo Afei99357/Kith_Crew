@@ -119,8 +119,11 @@ describe("worker fallback switch", () => {
     await until(() => ctx.app.repos.listLoginHolds().length > 0);
     await until(() => ctx.app.coordinator.waitingReason(ctx.taskId) !== null);
     expect(switches(ctx)).toHaveLength(0);
-    ctx.app.coordinator.changeWorkerFallback(ctx.taskId, { enabled: true, order: [second] });
     const [hold] = ctx.app.repos.listLoginHolds();
+    // The setting goes on and the login resumes in one go. With the setting on and the login
+    // still held, Kith's next check hands the waiting step over without a second run-out.
+    ctx.app.coordinator.changeWorkerFallback(ctx.taskId, { enabled: true, order: [second] });
+    ctx.app.coordinator.resumeLogin(hold!.accountKey);
     const cleared = await fetch(
       `${ctx.origin}/api/login-holds/${encodeURIComponent(hold!.accountKey)}`,
       { method: "DELETE" },

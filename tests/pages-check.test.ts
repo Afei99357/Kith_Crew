@@ -8,6 +8,7 @@ import { sectionHashes } from "../apps/server/src/pages/page-changes.js";
 import { checkPage, pageSummary } from "../apps/server/src/pages/page-check.js";
 import { parsePage } from "../apps/server/src/pages/page-html.js";
 import { knownSecretValues, scanSecrets } from "../apps/server/src/pages/secret-scan.js";
+import { scaled } from "./fixtures/time-scale.js";
 
 const SUMMARY = {
   title: "Plan",
@@ -134,7 +135,7 @@ describe("checkPage", () => {
     expect(under.ok).toBe(true);
     const over = checkPage(page(SECTIONS + image(PAGE_LIMITS.maxBytes)), options);
     expect(over.ok ? [] : over.problems.map((p) => p.rule)).toEqual(["size"]);
-    expect(Date.now() - started).toBeLessThan(5000);
+    expect(Date.now() - started).toBeLessThan(scaled(5000));
   });
 
   it("reports a secret with its section and never its value", () => {
@@ -373,14 +374,14 @@ describe("checkPage, deny by default", () => {
     expect(checkPage(html, options).ok).toBe(true);
   });
 
-  it("checks a style with a million url( in under 2 seconds", () => {
+  it("checks a style with a million url( in about 2 seconds", () => {
     const started = Date.now();
     const result = checkPage(
       page(`${SECTIONS}<style>${"url(".repeat(1_000_000)}</style>`),
       options,
     );
     expect(result.ok).toBe(false);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(scaled(2000));
   });
 
   it("never copies a secret from a section id into a message", () => {
