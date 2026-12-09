@@ -1682,10 +1682,10 @@ setInterval(function () {
         },
       ]);
       await expect.poll(() => list.count()).toBe(0);
-      expect(await page.locator(".chat-quote").allTextContents()).toEqual([
-        "On v1 · main: “Small”",
-        "On v2 · main · Note: “A labelled note”",
-      ]);
+      // The sent message shows in the Chat once the page hears of it: wait for its quotes.
+      await expect
+        .poll(() => page.locator(".chat-quote").allTextContents())
+        .toEqual(["On v1 · main: “Small”", "On v2 · main · Note: “A labelled note”"]);
       // Sent comments are gone from storage too; the composer is back to normal.
       expect(
         await page.evaluate((key) => localStorage.getItem(key), `kith.page-comments.${pageId}`),
