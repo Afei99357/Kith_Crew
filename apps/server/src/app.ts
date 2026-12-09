@@ -2386,7 +2386,7 @@ export async function createApp(
   router.get("/api/diagnostics", ({ res }) => {
     const inventory = runtimes;
     sendJson(res, 200, {
-      version: "0.1.0",
+      version: KITH_VERSION,
       schemaVersion: currentSchemaVersion(db.raw),
       dataDir: config.dataDir,
       dbPath: config.dbPath,

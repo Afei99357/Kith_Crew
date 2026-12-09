@@ -26,6 +26,7 @@ import { isPageHome } from "../../pages/page-home.js";
 import { tokenCounts } from "../../services/provider-usage.js";
 import { codexConfigRoot } from "../../services/runtime-discovery.js";
 import { processStartTimeMs, resolveExecutable, runCommand } from "../../util/process.js";
+import { KITH_VERSION } from "../../version.js";
 import { JsonRpcClient } from "./rpc-client.js";
 
 /**
@@ -318,7 +319,7 @@ export class CodexAdapter implements AgentRuntimeAdapter {
 
     try {
       await client.request("initialize", {
-        clientInfo: { name: "kith-crew", title: "Kith Crew", version: "0.1.0" },
+        clientInfo: { name: "kith-crew", title: "Kith Crew", version: KITH_VERSION },
         capabilities: {
           experimentalApi: true,
           requestAttestation: false,

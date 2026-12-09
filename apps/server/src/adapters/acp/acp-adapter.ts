@@ -31,6 +31,7 @@ import { tokenCounts } from "../../services/provider-usage.js";
 import { opencodeConfigRoot } from "../../services/runtime-discovery.js";
 import { readJsonc } from "../../util/jsonc.js";
 import { executableVersion, processStartTimeMs, resolveExecutable } from "../../util/process.js";
+import { KITH_VERSION } from "../../version.js";
 import { JsonRpcClient } from "../codex/rpc-client.js";
 import { opencodeBilling } from "./opencode-billing.js";
 import { openCodeEnvironment, openCodeMajor, type openCodeState } from "./opencode-installation.js";
@@ -626,7 +627,7 @@ export class AcpAdapter implements AgentRuntimeAdapter {
           fs: { readTextFile: !this.sandboxed, writeTextFile: !this.sandboxed },
           terminal: false,
         },
-        clientInfo: { name: "kith-crew", title: "Kith Crew", version: "0.1.0" },
+        clientInfo: { name: "kith-crew", title: "Kith Crew", version: KITH_VERSION },
       });
       const authNames = (init.authMethods ?? []).map((method) => method.name ?? method.id);
       const sessionParams = {

@@ -22,6 +22,7 @@ import { JsonRpcClient } from "../adapters/codex/rpc-client.js";
 import type { HarnessConfig } from "../config.js";
 import type { Logger } from "../logger.js";
 import { executableVersion, resolveExecutable, runCommand } from "../util/process.js";
+import { KITH_VERSION } from "../version.js";
 
 const UNKNOWN_ACCOUNT: RuntimeAccount = {
   state: "unknown",
@@ -240,7 +241,7 @@ async function discoverCodex(config: HarnessConfig, logger: Logger): Promise<Run
   try {
     client.start();
     await client.request("initialize", {
-      clientInfo: { name: "kith-crew", title: "Kith Crew", version: "0.1.0" },
+      clientInfo: { name: "kith-crew", title: "Kith Crew", version: KITH_VERSION },
       capabilities: {
         experimentalApi: true,
         requestAttestation: false,
@@ -667,7 +668,7 @@ export async function listAcpModels(
     await client.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "kith-crew", title: "Kith Crew", version: "0.1.0" },
+      clientInfo: { name: "kith-crew", title: "Kith Crew", version: KITH_VERSION },
     });
     const session = await client.request<Record<string, unknown>>("session/new", {
       cwd,
