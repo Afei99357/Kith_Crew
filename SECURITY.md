@@ -21,7 +21,7 @@ and which version of Kith (`kithcrew --version`) and which operating system you 
 | Repository content, prompts, files the agents read, web pages they open | **Untrusted.** Can carry prompt injection or harmful scripts. |
 | Agent CLIs (Codex, Claude Code, OpenCode, pi, …) and the commands they run | Run as you. Kept inside Kith's sandbox below Full access. |
 | Kith's server | The only authority for paths, processes, Git, permissions and answers. |
-| Your provider logins | Owned by each provider's CLI. Kith checks that a login exists and never copies it into its own data. |
+| Your provider logins | Owned by each provider's CLI. Kith checks that a login exists and never copies it into its own data. One exception, on macOS: the Claude Code sign-in token you paste (from `claude setup-token`) is kept in Kith's data folder, encrypted. It is a separate token, not your own Claude Code login, which Kith never reads. |
 
 ## The server
 
@@ -37,8 +37,10 @@ and which version of Kith (`kithcrew --version`) and which operating system you 
 ## Secrets
 
 - **Kith never stores API keys.** Agents sign in with their own CLI.
-- Webhook URLs and secrets are encrypted at rest (AES-256-GCM, with a key in Kith's data
-  folder that only you can read).
+- Webhook URLs and secrets, and on macOS the Claude Code sign-in token you paste, are encrypted
+  at rest (AES-256-GCM, with a key in Kith's data folder that only you can read). Kith never
+  sends the token back to the browser, and gives it only to Claude Code sessions on your default
+  login.
 - Logs and check output have API keys and bearer tokens replaced by `[REDACTED]`.
 - Agent output is shown as text, never as HTML, except in pages (below).
 
