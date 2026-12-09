@@ -48,6 +48,32 @@ export interface CommitPlan {
   uncommitted: string[];
 }
 
+/**
+ * The git subcommand `args` run ("worktree", "status", ...), past leading options such as
+ * `-c core.hooksPath=/dev/null`; null when there is none.
+ */
+export function gitSubcommand(args: readonly string[]): string | null {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "-c" || arg === "-C") i++;
+    else if (!arg.startsWith("-")) return arg;
+  }
+  return null;
+}
+
+/**
+ * Kith's `git worktree` commands run one at a time. Git does not support two at once on a
+ * repository: one can read the other's half-written entry under .git/worktrees ("failed to read
+ * .git/worktrees/<id>/commondir"), as when a task starts several workers together. They are few
+ * and quick, so one queue for all repositories costs nothing noticeable.
+ */
+let worktreeQueue: Promise<unknown> = Promise.resolve();
+function oneWorktreeCommandAtATime<T>(run: () => Promise<T>): Promise<T> {
+  const next = worktreeQueue.then(run, run);
+  worktreeQueue = next.catch(() => {});
+  return next;
+}
+
 export class GitService {
   assertNotMetadataPath(path: string): void {
     const parts = resolve(path).split(sep);
@@ -70,13 +96,17 @@ export class GitService {
     maxBuffer?: number,
   ): Promise<GitResult> {
     // A live sandbox's placeholders in this worktree are never anyone's work (see placeholders.ts).
-    const result = await withPlaceholderGitOptions(cwd, (options) =>
-      runCommand("git", ["-C", cwd, ...options, ...args], {
-        timeoutMs,
-        env,
-        ...(maxBuffer ? { maxBuffer } : {}),
-      }),
-    );
+    const command = () =>
+      withPlaceholderGitOptions(cwd, (options) =>
+        runCommand("git", ["-C", cwd, ...options, ...args], {
+          timeoutMs,
+          env,
+          ...(maxBuffer ? { maxBuffer } : {}),
+        }),
+      );
+    const result = await (gitSubcommand(args) === "worktree"
+      ? oneWorktreeCommandAtATime(command)
+      : command());
     return { code: result.code, stdout: result.stdout, stderr: result.stderr };
   }
 

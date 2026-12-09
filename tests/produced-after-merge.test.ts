@@ -70,7 +70,11 @@ type Produced = {
 async function merged() {
   const ctx = await fixture({ delegate: true, implement: blockGame });
   await ctx.app.coordinator.start(ctx.taskId);
-  await finished(ctx.app, ctx.taskId);
+  const state = await finished(ctx.app, ctx.taskId);
+  // In review, or say why not (a merge would only be refused).
+  expect(ctx.app.coordinator.core.get(ctx.taskId)!.phase, JSON.stringify(state.blocker)).toBe(
+    "awaiting_review",
+  );
   const branch = git(ctx.project.canonicalPath, ["branch", "--show-current"]);
   const merge = await ctx.call(`/api/tasks/${ctx.taskId}/merge`, { destinationBranch: branch });
   expect(merge.status, JSON.stringify(merge.body)).toBe(200);
