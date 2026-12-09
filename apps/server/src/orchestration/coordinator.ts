@@ -3861,14 +3861,26 @@ export class TaskCoordinator {
       const state = this.workflows.get(task.id);
       const run = this.core.get(task.id);
       if (!state?.jobs?.some((job) => job.state === "running") || !run) continue;
-      for (const job of state.jobs.filter((entry) => entry.state === "running")) {
-        this.syncJobAccess(task.id, job.id);
-        const files = readJob(job.folder, 3000);
-        if (!files.lost && files.status?.state !== "exited") {
-          this.checkIn(task.id, job.id, files.output);
-          continue;
+      if (["cancelled", "done"].includes(run.phase)) continue;
+      // Runs on a timer: one task's error is recorded on it and never reaches the process.
+      try {
+        for (const job of state.jobs.filter((entry) => entry.state === "running")) {
+          this.syncJobAccess(task.id, job.id);
+          const files = readJob(job.folder, 3000);
+          if (!files.lost && files.status?.state !== "exited") {
+            this.checkIn(task.id, job.id, files.output);
+            continue;
+          }
+          this.endJob(task.id, job.id, files.lost ? "lost" : "exited", files);
         }
-        this.endJob(task.id, job.id, files.lost ? "lost" : "exited", files);
+      } catch (error) {
+        try {
+          this.event(task.id, "job_check_failed", {
+            message: error instanceof Error ? error.message : String(error),
+          });
+        } catch {
+          /* the run is gone */
+        }
       }
     }
   }
@@ -4174,9 +4186,10 @@ export class TaskCoordinator {
     this.workflows.dequeue(taskId);
     this.held.delete(taskId);
     // Cancelling ends the task's jobs; pausing leaves them running (a training run goes on).
-    if (cancel)
-      for (const job of this.workflows.get(taskId)?.jobs ?? [])
-        if (job.state === "running") stopJobProcess(job.folder);
+    const endedJobs = cancel
+      ? (this.workflows.get(taskId)?.jobs ?? []).filter((job) => job.state === "running")
+      : [];
+    for (const job of endedJobs) stopJobProcess(job.folder);
     this.stopTaskHelper(
       taskId,
       cancel
@@ -4198,6 +4211,13 @@ export class TaskCoordinator {
       if (step.status === "running") step.status = cancel ? "blocked" : "pending";
     if (cancel) delete state.sessionRestarts;
     else delete state.sessionRestarts?.supervisor;
+    // The jobs cancelling ended are recorded as stopped with the task: nothing watches them now.
+    const endedAt = new Date().toISOString();
+    for (const job of state.jobs ?? [])
+      if (endedJobs.some((ended) => ended.id === job.id) && job.state === "running") {
+        job.state = "stopped";
+        job.endedAt = endedAt;
+      }
     if (state.workspace && existsSync(state.workspace.path))
       state.workspace.fingerprint = await this.workspace
         .fingerprint(state.workspace.path)

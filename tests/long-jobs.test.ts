@@ -243,4 +243,18 @@ describe.skipIf(!available)("a long job", () => {
     for (let i = 0; i < 200 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
     expect(alive(pid)).toBe(false);
   }, 90_000);
+
+  it("a cancelled task's jobs are recorded as stopped, and the job check passes over them", async () => {
+    const ctx = await fixture({ delegate: true, startJob: "sleep 120" });
+    await ctx.app.coordinator.start(ctx.taskId);
+    const jobs = () => ctx.app.coordinator.workflows.get(ctx.taskId)?.jobs ?? [];
+    for (let i = 0; i < 200 && !jobs().length; i++) await new Promise((r) => setTimeout(r, 50));
+    const pid = readJob(jobs()[0]!.folder).status!.pid!;
+    await ctx.app.coordinator.stop(ctx.taskId, true);
+    expect(jobs()[0]).toMatchObject({ state: "stopped", endedAt: expect.any(String) });
+    for (let i = 0; i < 200 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+    // The job's process has ended: the check (on a timer, where a throw would end Kith) has
+    // nothing to record on the cancelled task.
+    expect(() => ctx.app.coordinator.checkJobs()).not.toThrow();
+  }, 90_000);
 });

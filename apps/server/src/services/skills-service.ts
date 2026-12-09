@@ -317,8 +317,8 @@ function samePackage(source: string, copy: string): boolean {
   }
 }
 
-function copyPackage(source: string, destination: string): void {
-  const files = packageFiles(source);
+function copyPackage(source: string, destination: string, skip?: string): void {
+  const files = packageFiles(source).filter((file) => file !== skip);
   mkdirSync(destination, { recursive: true, mode: 0o700 });
   for (const file of files) {
     const target = join(destination, file);
@@ -1087,7 +1087,7 @@ export class SkillsService {
       const destination = join(worktreePath, rel);
       if (!isKithSkillCopy(worktreePath, rel)) continue;
       for (const dir of readMarker(destination)?.createdDirs ?? []) createdDirs.add(dir);
-      rmSync(destination, { recursive: true, force: true });
+      removeKithCopy(destination);
       removed.push(rel);
       this.events.append("skills.unprovisioned", {
         taskId,
@@ -1107,15 +1107,18 @@ export class SkillsService {
       const rel = join(PROVISION_DIR, snapshot.name);
       const destination = join(worktreePath, rel);
       const earlier = existsSync(destination) ? readMarker(destination) : null;
-      if (existsSync(destination)) rmSync(destination, { recursive: true, force: true });
-      copyPackage(snapshot.snapshotDirectory, destination);
+      if (existsSync(destination)) removeKithCopy(destination);
+      // Out of Git from inside the copy: no Git config or exclude file is touched. Written first,
+      // so Git never sees the copy's files, even while they are written: a check of the folder
+      // (a review's "unchanged since the checks") can run at the same time.
+      mkdirSync(destination, { recursive: true, mode: 0o700 });
+      writeFileSync(join(destination, KITH_SKILL_IGNORE), "*\n");
+      copyPackage(snapshot.snapshotDirectory, destination, KITH_SKILL_IGNORE);
       const marker: SkillMarker = {
         owner: options.owner ?? null,
         createdDirs: [...new Set([...(earlier?.createdDirs ?? []), ...createdDirs])],
       };
       writeFileSync(join(destination, KITH_SKILL_MARKER), JSON.stringify(marker));
-      // Out of Git from inside the copy: no Git config or exclude file is touched.
-      writeFileSync(join(destination, KITH_SKILL_IGNORE), "*\n");
       const paths = [...new Set([...snapshot.provisionedPaths, rel])];
       this.skills.setSnapshotProvisionedPaths(snapshot.id, paths);
       provisioned.add(rel);
@@ -1166,7 +1169,7 @@ export class SkillsService {
       const rel = join(PROVISION_DIR, name);
       const marker = readMarker(join(folder, rel));
       if (!marker || marker.owner !== owner) continue;
-      rmSync(join(folder, rel), { recursive: true, force: true });
+      removeKithCopy(join(folder, rel));
       removed.push(rel);
       for (const dir of marker.createdDirs) created.add(dir);
     }
@@ -1385,6 +1388,22 @@ function appendExcludeLine(excludeFile: string, rel: string): boolean {
     `${existing}${existing.endsWith("\n") || existing.length === 0 ? "" : "\n"}${line}\n`,
   );
   return true;
+}
+
+/**
+ * Removes a copy Kith put in an agent's folder, its `.gitignore` last: Git never sees the copy's
+ * files while they are removed.
+ */
+function removeKithCopy(folder: string): void {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(folder);
+  } catch {
+    // Already gone.
+  }
+  for (const entry of entries)
+    if (entry !== KITH_SKILL_IGNORE) rmSync(join(folder, entry), { recursive: true, force: true });
+  rmSync(folder, { recursive: true, force: true });
 }
 
 /** Removes the folders in `dirs` (Kith's `.agents/skills` and `.agents`) that are empty, deepest first. */

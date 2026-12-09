@@ -947,7 +947,11 @@ it("refuses Review approval when new mail arrives during its workspace check", a
     await inspecting.promise;
     await app.coordinator.start(taskId, "Which checks ran?");
     checked.resolve();
-    expect((await closing).body).toMatchObject({ error: { code: "INVALID_STATE_TRANSITION" } });
+    // Refused for the newer message, not because the reviewed folder changed: the lead's turn
+    // copies its skills into the folder meanwhile, and Git must not see them.
+    expect((await closing).body).toMatchObject({
+      error: { code: "INVALID_STATE_TRANSITION", message: "The lead is handling a newer message." },
+    });
     expect(app.repos.getTask(taskId)?.status).toBe("awaiting_review");
   } finally {
     checked.resolve();
