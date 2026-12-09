@@ -963,10 +963,14 @@ export async function restart(ctx: {
   apps.push(ctx.app);
   return ctx.app;
 }
+/**
+ * Waits for the task to stop moving. A whole task run is the longest thing a test waits for
+ * (many git commands, several sessions), so its limit is longer than a single wait's.
+ */
 export async function finished(
   app: Awaited<ReturnType<typeof createApp>>,
   taskId: string,
-  timeoutMs?: number,
+  timeoutMs = 15000,
 ) {
   await until(
     () =>

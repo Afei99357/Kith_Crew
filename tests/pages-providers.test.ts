@@ -426,6 +426,8 @@ describe("page agents follow the global provider settings", () => {
     expect(run.env.CODEX_HOME).toBe(t.pageHome(made.json.id, "codex"));
     // The account's config profile lives in its own config.toml, which the page home lacks.
     expect(run.args.join(" ")).not.toContain("profile=work");
+    // Commands in a plain shell: a login shell's profile reorders PATH (macOS) past Kith's git.
+    expect(run.args).toEqual(expect.arrayContaining(["-c", "allow_login_shell=false"]));
     expect(readlinkSync(join(t.pageHome(made.json.id, "codex"), "auth.json"))).toBe(b.file);
   });
 

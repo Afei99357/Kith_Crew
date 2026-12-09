@@ -375,6 +375,9 @@ describe("helper commands", () => {
     let result: CommandReply | null = null;
     const ctx = await setup(async (text) => {
       reply(await submitWorkflowCommand(text, ask({ question: "Nested?" })));
+      // The lead's turn stays open until its helper has tried: a lead that ends its turn first
+      // has the helper stopped ("not collected"), and the helper's question is never answered.
+      await until(() => result !== null);
     });
     ctx.behavior.helpers = async (turn) => {
       result = await submitWorkflowCommand(turn.text, ask({ question: "x" }));

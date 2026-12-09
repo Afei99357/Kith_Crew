@@ -9,7 +9,7 @@
 [![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-blue)](https://github.com/Afei99357/Kith_Crew/blob/main/LICENSE)
 ![Node.js 22.18+](https://img.shields.io/badge/node-22.18%2B-339933?logo=node.js&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-supported-2ea44f?logo=linux&logoColor=white)
-![macOS](https://img.shields.io/badge/macOS-partly%20tested-f0ad4e?logo=apple&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-partly%20supported-f0ad4e?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-not%20supported-lightgrey?logo=windows&logoColor=white)
 
 [Quick start](#quick-start) · [Features](#feature-tour) · [How it works](#how-it-works) · [Security](#security-and-sandbox) · [Configuration](#configuration-and-data) · [FAQ](#faq) · [Troubleshooting](#troubleshooting) · [Issues](https://github.com/Afei99357/Kith_Crew/issues)
@@ -73,7 +73,7 @@ A single agent in a terminal is good at one conversation. Kith adds what that do
 | **Node.js** | 22.18+ in the 22 line, or 23.6+ | 22.18+ in the 22 line, or 23.6+ | Not supported |
 | **Git** | 2.38+ | 2.38+ (Apple's Git from older Command Line Tools is too old: `brew install git`) | |
 | **Sandbox** | `bubblewrap`, `socat` and `ripgrep` | Built in (Seatbelt) | |
-| **Agent CLI** | At least one, signed in | At least one, signed in | |
+| **Agent CLI** | At least one, signed in | At least one, signed in (Claude Code is not supported on macOS yet) | |
 
 Kith uses Node's built-in SQLite, and its helper processes need type stripping, which is on by
 default from these Node versions. On an older Node, `kithcrew` says so and stops.
@@ -332,8 +332,8 @@ merge, and it never changes your project.
 - **Pages from a task.** A task's agents can make pages too; they show in the task's **Pages**
   tab, and comments on them go to the task's Chat.
 
-Pages can be made with Codex, Claude Code, OpenCode and pi. Claude Code pages are not supported
-on macOS yet (its login is in the Keychain).
+Pages can be made with Codex, Claude Code, OpenCode and pi. On macOS, Claude Code is not
+supported yet, for pages or tasks (see [Platform support](#platform-support)).
 
 ### Workflows
 
@@ -690,10 +690,8 @@ stays as it was.
 | | Status | Tested with |
 |---|---|---|
 | **Linux** | **Fully supported** | CachyOS (Arch-based), kernel 7.3, x86_64, Node.js 24.21, Git 2.56, bubblewrap 0.13, socat 1.8, ripgrep 16.0. The npm package was tested here too: packed, installed and started. |
-| **macOS** | **Partly tested** | macOS 27.2 on Apple Silicon, Node.js 24.2, Git 2.56 (Homebrew), run from a clone: the full test suite passes. Codex works end to end, sandbox included. Claude Code, OpenCode and pi are not tested on macOS yet. Installing the npm package on macOS is not tested yet. |
+| **macOS** | **Partly supported** | macOS 27.2 on Apple Silicon, Node.js 24.2, Git 2.56 (Homebrew). The full test suite passes. The npm package was installed and started, and Codex 0.172 ran a task end to end in the sandbox: plan, approval, permission questions, its commit, review. **Claude Code is not supported on macOS yet:** it keeps its login in the Keychain, which Kith's sandbox keeps closed to agents. OpenCode and pi are not tested on macOS yet. |
 | **Windows** | **Not supported** | See below. |
-
-<!-- VERIFY: the test suite on macOS was run 2026-12-08 (macOS 27.2, Node 24.2, Git 2.56). "Codex works end to end" (Codex 0.172) comes from the local provider-compatibility notes, from before Git was updated there; re-run a Codex task on the Mac to confirm. -->
 
 | Agent CLI | Tested version |
 |---|---|

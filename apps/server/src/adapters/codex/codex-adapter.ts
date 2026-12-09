@@ -265,6 +265,11 @@ export class CodexAdapter implements AgentRuntimeAdapter {
     if (this.options.configProfile) {
       args.push("-c", `profile=${this.options.configProfile}`);
     }
+    // Commands run in a plain shell, with the environment Kith prepared. A login shell (Codex's
+    // default) reads the user's profile first; on macOS /etc/zprofile reorders PATH, which put the
+    // real git before Kith's sandbox git: the agent's commits went to the repository's .git, which
+    // the sandbox refuses, instead of its session's own Git folder.
+    args.push("-c", "allow_login_shell=false");
     args.push("app-server");
     this.sandboxed = Boolean(input.sandbox);
     // The user's own Codex home, sandboxed or not.

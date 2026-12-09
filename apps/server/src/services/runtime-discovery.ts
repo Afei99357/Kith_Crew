@@ -444,7 +444,10 @@ async function discoverClaude(config: HarnessConfig, logger: Logger): Promise<Ru
   const status = base.executablePath
     ? await runCommand(base.executablePath, ["auth", "status", "--json"], {
         timeoutMs: 15000,
-        env: { ...process.env, CLAUDE_CONFIG_DIR: configRoot },
+        // Claude Code's own environment: CLAUDE_CONFIG_DIR only when you set it. On macOS the login
+        // is in the Keychain, under a name that changes when the variable is set at all, even to
+        // the default ~/.claude: setting it would hide a normal login (as the sessions avoid too).
+        env: process.env,
       }).catch(() => null)
     : null;
   // Older Claude Code has no `auth status`; fall back to looking for stored credentials.
