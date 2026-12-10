@@ -243,6 +243,17 @@ async function probeSandbox(): Promise<Availability> {
   }
 }
 
+/**
+ * Whether this runtime's sessions may open local ports, and so reach this computer's local
+ * addresses: OpenCode on macOS (its server; see the network rules above).
+ */
+export function opensLocalPorts(
+  runtime: RuntimeName | null,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return runtime === "opencode" && platform === "darwin";
+}
+
 /** Where the sandbox runtime is installed (its seccomp helper runs inside the sandbox). */
 const SANDBOX_RUNTIME_ROOT = path.dirname(
   path.dirname(fileURLToPath(import.meta.resolve("@anthropic-ai/sandbox-runtime"))),
@@ -474,6 +485,11 @@ export function buildConfig(
         : {}),
       // The sandbox otherwise blocks every local socket (multiprocessing fails or hangs).
       ...(options.localSockets ? { allowAllUnixSockets: true } : {}),
+      // macOS: OpenCode 2 starts its own server on a local port and stops without it. The macOS
+      // sandbox can only open local ports all together, so its sessions may also reach other
+      // programs on this computer's local addresses, Kith's own server among them (Linux gives
+      // each session its own network instead). Settings → Providers → OpenCode says so.
+      ...(opensLocalPorts(options.runtime, platform) ? { allowLocalBinding: true } : {}),
     },
     filesystem: {
       denyRead: unique([

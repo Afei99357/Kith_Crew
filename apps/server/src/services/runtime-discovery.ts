@@ -21,6 +21,7 @@ import {
 import { JsonRpcClient } from "../adapters/codex/rpc-client.js";
 import type { HarnessConfig } from "../config.js";
 import type { Logger } from "../logger.js";
+import { opensLocalPorts } from "../sandbox/sandbox-manager.js";
 import { executableVersion, resolveExecutable, runCommand } from "../util/process.js";
 import { KITH_VERSION } from "../version.js";
 import { claudeTokenLogin, readClaudeToken } from "./claude-token.js";
@@ -382,15 +383,22 @@ export async function discoverOpenCode(
     logins,
     env,
   );
+  const warned = opensLocalPorts("opencode")
+    ? { ...discovered, sandboxWarning: OPENCODE_MACOS_WARNING }
+    : discovered;
   // OpenCode can offer community or configured models without a provider login.
-  if (env && !logins?.length && discovered.account.state === "signed-in") {
+  if (env && !logins?.length && warned.account.state === "signed-in") {
     return {
-      ...discovered,
-      account: { ...discovered.account, state: "unknown", detail: "No provider login reported." },
+      ...warned,
+      account: { ...warned.account, state: "unknown", detail: "No provider login reported." },
     };
   }
-  return discovered;
+  return warned;
 }
+
+/** OpenCode on macOS: its sessions can reach this computer's local services (sandbox-manager). */
+export const OPENCODE_MACOS_WARNING =
+  "On macOS, OpenCode's agents are less isolated than other agents. OpenCode runs its own local server, and macOS's sandbox can only allow that by letting its agents connect to every program listening on this computer, Kith's own server included: an agent could answer its own questions or change Kith's settings. A project's No local services setting doesn't apply to them. Files and the internet stay limited as usual. Use OpenCode on macOS only for projects and models you trust, or use another agent.";
 
 async function discoverExternal(
   runtime: Exclude<RuntimeName, "codex" | "opencode">,

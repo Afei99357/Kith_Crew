@@ -25,6 +25,7 @@ import { HarnessError, type PageRuntime, runtimeProviderInfo } from "@kith/contr
 import type { HarnessConfig } from "../config.js";
 import { OPENCODE_PROVIDERS, type ProviderHome } from "../sandbox/provider-access.js";
 import { providerHome } from "../sandbox/provider-homes.js";
+import { claudeTokenLogin, readClaudeToken } from "../services/claude-token.js";
 import { runtimeConfigRoot } from "../services/runtime-discovery.js";
 import { readJsonc } from "../util/jsonc.js";
 import { removeFile } from "../util/remove-file.js";
@@ -441,10 +442,22 @@ export function pageProviderHome(
   const credential = path.join(realRoot, spec.loginFile);
   const root = path.join(homes, runtime);
   const settings = spec.settingsEnv(null);
-  if (!existsSync(credential)) {
-    // No login file: a login in the environment (an API key), or none.
+  // On macOS Claude Code's login is in the Keychain: its sessions sign in with the token you gave
+  // Kith, which its adapter passes as CLAUDE_CODE_OAUTH_TOKEN (services/claude-token.ts).
+  const tokenLogin = runtime === "claude" && claudeTokenLogin(config);
+  if (tokenLogin || !existsSync(credential)) {
+    // No login file: a login in the environment (an API key), Kith's token, or none.
     const fromEnv = (spec.envLogin ?? []).filter((name) => options.env?.[name]);
-    if (fromEnv.length === 0) throw signInError(runtime, credential);
+    if (tokenLogin && readClaudeToken(config)) fromEnv.push("CLAUDE_CODE_OAUTH_TOKEN");
+    if (fromEnv.length === 0)
+      throw tokenLogin
+        ? new HarnessError(
+            "PROFILE_NOT_AUTHENTICATED",
+            "Sign in to Claude Code first: on macOS, Kith's agents need a sign-in token. Run claude setup-token in Terminal and paste the token in Settings → Providers → Claude Code.",
+            false,
+            { runtime },
+          )
+        : signInError(runtime, credential);
     mkdirSync(root, { recursive: true, mode: 0o700 });
     chmodSync(root, 0o700);
     // A link or a login left from when the account had a file is not the login now.

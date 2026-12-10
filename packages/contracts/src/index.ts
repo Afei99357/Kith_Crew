@@ -205,6 +205,8 @@ export const RuntimeInstallationSchema = z.object({
     logins: [],
   }),
   diagnostics: z.array(z.string()).default([]),
+  /** What Kith's sandbox leaves open for this agent here, shown as a warning (OpenCode on macOS). */
+  sandboxWarning: z.string().optional(),
   discoveredAt: z.string(),
 });
 export type RuntimeInstallation = z.infer<typeof RuntimeInstallationSchema>;

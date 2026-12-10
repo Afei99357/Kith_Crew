@@ -9,7 +9,7 @@
 [![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-blue)](https://github.com/Afei99357/Kith_Crew/blob/main/LICENSE)
 ![Node.js 22.18+](https://img.shields.io/badge/node-22.18%2B-339933?logo=node.js&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-supported-2ea44f?logo=linux&logoColor=white)
-![macOS](https://img.shields.io/badge/macOS-partly%20supported-f0ad4e?logo=apple&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-supported-2ea44f?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-not%20supported-lightgrey?logo=windows&logoColor=white)
 
 [Quick start](#quick-start) · [Features](#feature-tour) · [How it works](#how-it-works) · [Security](#security-and-sandbox) · [Configuration](#configuration-and-data) · [FAQ](#faq) · [Troubleshooting](#troubleshooting) · [Issues](https://github.com/Afei99357/Kith_Crew/issues)
@@ -690,15 +690,15 @@ stays as it was.
 | | Status | Tested with |
 |---|---|---|
 | **Linux** | **Fully supported** | CachyOS (Arch-based), kernel 7.3, x86_64, Node.js 24.21, Git 2.56, bubblewrap 0.13, socat 1.8, ripgrep 16.0. The npm package was tested here too: packed, installed and started. |
-| **macOS** | **Partly supported** | macOS 27.2 on Apple Silicon, Node.js 24.2, Git 2.56 (Homebrew). The full test suite passes. The npm package was installed and started, and Codex 0.172 ran a task end to end in the sandbox: plan, approval, permission questions, its commit, review. Claude Code 2.1.332 ran a task the same way. **Claude Code on macOS needs a sign-in token, once:** it keeps its login in the Keychain, which Kith's sandbox keeps closed to agents, so Kith's agents sign in with a token instead. Run `claude setup-token` in Terminal and paste the token it prints into Settings → Providers → Claude Code. Kith keeps it encrypted in its data folder; it lasts about a year, and your own Claude Code login is never read or changed. Sessions signed in this way can't use Remote Control or claude.ai connectors. Pages made with Claude Code, OpenCode and pi are not tested on macOS yet. |
+| **macOS** | **Supported** | macOS 27.2 on Apple Silicon, Node.js 24.2, Git 2.56 (Homebrew). The full test suite passes. The npm package was installed and started, and Codex 0.172 ran a task end to end in the sandbox: plan, approval, permission questions, its commit, review. Claude Code 2.1.332 ran a task the same way. **Claude Code on macOS needs a sign-in token, once:** it keeps its login in the Keychain, which Kith's sandbox keeps closed to agents, so Kith's agents sign in with a token instead. Run `claude setup-token` in Terminal and paste the token it prints into Settings → Providers → Claude Code. Kith keeps it encrypted in its data folder; it lasts about a year, and your own Claude Code login is never read or changed. Sessions signed in this way can't use Remote Control or claude.ai connectors. OpenCode 2.4.6 ran a task the same way, **less isolated than other agents on macOS:** it runs its own local server, which macOS's sandbox can only allow by letting its agents reach every program on this computer, Kith's own server included (see [SECURITY.md](SECURITY.md)); its provider card warns about it. pi 1.8.0 ran a task the same way. Each agent's task was merged, and each made a page and revised it. |
 | **Windows** | **Not supported** | See below. |
 
 | Agent CLI | Tested version |
 |---|---|
 | Codex | 0.171 (Linux), 0.172 (macOS) |
 | Claude Code | 2.1.331 (Linux), 2.1.332 (macOS) |
-| OpenCode | 2.4.1 (1.19.x also supported) |
-| pi | 1.5.0 |
+| OpenCode | 2.4.1 (Linux), 2.4.6 (macOS); 1.19.x also supported |
+| pi | 1.5.0 (Linux), 1.8.0 (macOS) |
 
 <!-- VERIFY: these versions come from the local provider-compatibility notes. The Linux test machine now has Codex 0.172.0 and Claude Code 2.1.337 installed; confirm which versions the last full run used. -->
 

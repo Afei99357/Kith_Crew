@@ -253,6 +253,18 @@ export function GlobalProvidersSettings({
         onExpand={(open) => setExpanded(open ? installation.runtime : null)}
         notes={
           <>
+            {installation.available && installation.sandboxWarning ? (
+              <div className="provider-account provider-account-warn small" role="note">
+                {installation.sandboxWarning}
+              </div>
+            ) : null}
+            {/* Kith looks for agents when it starts: one installed since is found with this. */}
+            {!installation.available ? (
+              <div className="provider-account muted small">
+                Installed it since Kith started?
+                <CheckAgain onCheck={() => act(check)} />
+              </div>
+            ) : null}
             {installation.available && provider.executionReady ? (
               <AccountLine
                 installation={installation}
@@ -811,6 +823,30 @@ function signInHint(installation: RuntimeInstallation): {
 
 const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
+/** A Check again button: Kith looks for the CLI and its login again. */
+function CheckAgain({ onCheck }: { onCheck: () => Promise<void> }) {
+  const [checking, setChecking] = useState(false);
+  return (
+    <div className="provider-account-actions">
+      <button
+        type="button"
+        className="ghost small"
+        disabled={checking}
+        onClick={async () => {
+          setChecking(true);
+          try {
+            await onCheck();
+          } finally {
+            setChecking(false);
+          }
+        }}
+      >
+        {checking ? "Checking…" : "Check again"}
+      </button>
+    </div>
+  );
+}
+
 /** Steps to sign in, with a Copy command button and a Check again button that re-asks the CLI. */
 function SignInSteps({
   installation,
@@ -821,7 +857,6 @@ function SignInSteps({
 }) {
   const { command, afterwards } = signInHint(installation);
   const inApp = afterwards?.match(/^type (\/\S+) and (.+)$/);
-  const [checking, setChecking] = useState(false);
   return (
     <>
       <CodeSnippet title="Sign-in command" text={command} />
@@ -835,23 +870,7 @@ function SignInSteps({
           <div>Enter this command in the app and {inApp[2]}.</div>
         </>
       ) : null}
-      <div className="provider-account-actions">
-        <button
-          type="button"
-          className="ghost small"
-          disabled={checking}
-          onClick={async () => {
-            setChecking(true);
-            try {
-              await onCheck();
-            } finally {
-              setChecking(false);
-            }
-          }}
-        >
-          {checking ? "Checking…" : "Check again"}
-        </button>
-      </div>
+      <CheckAgain onCheck={onCheck} />
     </>
   );
 }

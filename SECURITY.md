@@ -66,6 +66,12 @@ bubblewrap on Linux, Seatbelt on macOS). Inside it:
   is a question. Services on this computer and the local network are reachable unless the
   project turns on **No local services**; Kith's own server and Docker's API never are. Behind a
   proxy on this machine, every site is asked about one by one.
+- **OpenCode on macOS is the exception:** OpenCode 2 runs its own local server, and macOS's
+  sandbox can only allow that by letting the session connect to every program listening on this
+  computer. Its agents can therefore reach Kith's own server (and so answer their own questions
+  or change settings) and other local services, whatever **No local services** says. Files and
+  the internet stay limited. Its provider card says so; use it only for projects and models you
+  trust. On Linux each session has its own network, so this does not apply there.
 - **Environment:** the CLI gets only basic variables plus its provider's own; tokens in Kith's
   environment (`GITHUB_TOKEN`, `AWS_*`, …) never reach it.
 - If the sandbox can't start, Kith doesn't run the agent. It never falls back to running it

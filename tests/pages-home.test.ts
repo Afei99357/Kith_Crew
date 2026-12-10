@@ -27,6 +27,7 @@ import {
   removePageHome,
   syncPageCredentials,
 } from "../apps/server/src/pages/page-home.js";
+import { saveClaudeToken } from "../apps/server/src/services/claude-token.js";
 
 const CASES = [
   { runtime: "codex", provider: "Codex", credential: "auth.json", env: "CODEX_HOME" },
@@ -134,6 +135,20 @@ describe("the page session's provider home", () => {
       );
     },
   );
+
+  it("on macOS a Claude Code page signs in with Kith's token, not a login file", () => {
+    const mac = { ...config, claudeTokenLogin: true };
+    expect(() => pageProviderHome(mac, "claude", "p1", { realRoot })).toThrow(
+      /need a sign-in token.*claude setup-token/,
+    );
+    saveClaudeToken(mac, "sk-ant-oat01-page-home-test-token-0000");
+    // Even with a login file there, the page never links it: the token is its login.
+    writeFileSync(path.join(realRoot, ".credentials.json"), "{}");
+    const page = pageProviderHome(mac, "claude", "p1", { realRoot });
+    expect(page.credentialFiles).toEqual([]);
+    expect(page.envKeep).toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(existsSync(path.join(page.home.root, ".credentials.json"))).toBe(false);
+  });
 
   describe("writing a refreshed login back", () => {
     /** Sets a file's times this many seconds into the past. */
