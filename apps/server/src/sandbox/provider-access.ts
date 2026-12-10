@@ -209,10 +209,20 @@ export function providerAccess(runtime: RuntimeName | null, home: ProviderHome):
         // pi's update/changelog check (asked repeatedly in the Task 3 live run).
         deniedDomains: ["pi.dev"],
         writablePaths: [root],
+        // Everything pi's docs list as loaded from its folder (docs/configuration.md there):
+        // settings, MCP servers (commands it starts), custom models, instructions and system
+        // prompts, keybindings and add-ons. Its downloaded tools (bin/) and add-on cache
+        // (tmp/extensions/) are written by pi itself, so they stay writable (Kith_Harness-25q).
         readOnlyPaths: [
           at("settings.json"),
+          at("mcp.json"),
           at("models.json"),
-          at("AGENTS.md"),
+          at("keybindings.json"),
+          ...["AGENTS.md", "AGENTS.MD", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.MD"].map(
+            (name) => at(name),
+          ),
+          at("SYSTEM.md"),
+          at("APPEND_SYSTEM.md"),
           at("extensions"),
           at("skills"),
           at("prompts"),

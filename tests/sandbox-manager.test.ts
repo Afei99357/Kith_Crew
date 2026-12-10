@@ -1002,6 +1002,24 @@ describe("provider access", () => {
 
     const pi = providerAccess("pi", { root });
     expect(pi.allowedDomains).toEqual(["opencode.ai"]);
+    // Everything pi loads from its folder by itself stays read-only, MCP servers (commands it
+    // starts) and system prompts included (Kith_Harness-25q).
+    for (const name of [
+      "settings.json",
+      "mcp.json",
+      "models.json",
+      "keybindings.json",
+      "AGENTS.md",
+      "AGENTS.override.md",
+      "CLAUDE.md",
+      "SYSTEM.md",
+      "APPEND_SYSTEM.md",
+      "extensions",
+      "skills",
+      "prompts",
+      "themes",
+    ])
+      expect(pi.readOnlyPaths).toContain(path.join(root, name));
     // Model servers you defined in pi's models.json (comments allowed) are pi's own: allowed.
     const piRoot = mkdtempSync(path.join(os.tmpdir(), "kith-pi-root-"));
     writeFileSync(
