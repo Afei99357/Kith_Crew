@@ -31,7 +31,7 @@ describe("a worker that ends its turn before reporting", () => {
     expect(prompt).toContain("The user watches what it prints, live");
     expect(prompt).toContain("with the task's permissions as they are at each moment");
     expect(prompt).toContain("A new website it reaches is asked of the user while it runs");
-    expect(prompt).toContain('stop it with {"job_stop":"<id>"}');
+    expect(prompt).toContain('stop it with {"kind":"job_stop","id":"<id>"}');
     expect(prompt).toContain("should be able to continue from where it was");
   });
 });

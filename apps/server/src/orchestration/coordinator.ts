@@ -47,6 +47,13 @@ import type { EventStore } from "../db/event-store.js";
 import { workerFallbackExhausted, workerStartFailed, workerSwitched } from "../db/history-facts.js";
 import type { Repositories } from "../db/repositories.js";
 import type { TaskPages } from "../pages/task-pages.js";
+import {
+  type AgentHome,
+  keepAgentHomeInSync,
+  modelProvider,
+  sessionAgentHome,
+  syncAgentHome,
+} from "../sandbox/agent-homes.js";
 import { type JobNetwork, jobSiteDecision } from "../sandbox/host-rules.js";
 import {
   readJob,
@@ -229,6 +236,40 @@ export class TaskCoordinator {
   prepareSandbox: typeof prepareSessionSandbox = prepareSessionSandbox;
   /** Builds the sandbox for the project's check commands; replaceable in tests. */
   prepareCheckSandbox: typeof prepareCheckSandbox = prepareCheckSandbox;
+  /**
+   * The agent home a session's CLI runs in (below Full access, see agent-homes), made ready;
+   * replaceable in tests.
+   */
+  agentHome = (selection: RuntimeSelection, level: PermissionLevel): AgentHome | undefined => {
+    const home = sessionAgentHome(
+      this.config,
+      selection.runtime,
+      level,
+      selection.profileId ? this.repos.getRuntimeProfile(selection.profileId) : null,
+      modelProvider(selection),
+    );
+    // Synced while the session runs too; the session's final sync (syncAgentHome) stops it.
+    if (home)
+      this.agentHomeSyncs.set(
+        home,
+        keepAgentHomeInSync(home, (held) => this.syncLogin(held)),
+      );
+    return home;
+  };
+  private readonly agentHomeSyncs = new Map<AgentHome, () => void>();
+  /** After a session in an agent home: a login the CLI refreshed goes back; replaceable in tests. */
+  syncAgentHome = (home: AgentHome): void => {
+    this.agentHomeSyncs.get(home)?.();
+    this.agentHomeSyncs.delete(home);
+    this.syncLogin(home);
+  };
+  private syncLogin(home: AgentHome): void {
+    try {
+      syncAgentHome(home);
+    } catch {
+      // The user signed out meanwhile: the next session says so.
+    }
+  }
   constructor(
     readonly config: HarnessConfig,
     readonly core: OrchestrationStore,
@@ -239,7 +280,7 @@ export class TaskCoordinator {
     readonly conversations: ConversationRepository,
     readonly transcript: TranscriptService,
     readonly events: EventStore,
-    readonly adapter: (selection: RuntimeSelection) => AgentRuntimeAdapter,
+    readonly adapter: (selection: RuntimeSelection, agentHome?: AgentHome) => AgentRuntimeAdapter,
     /** Why new agents wait for free memory (the user's "Memory to keep free"), or null. */
     private readonly memoryWait: () => string | null,
     readonly verification: VerificationService,
@@ -283,9 +324,10 @@ export class TaskCoordinator {
    * when not recorded. The app connects it to the task's page link.
    */
   pageWords: (taskId: string) => string | null = () => null;
-  /** The pages this task's agents made (title, pageId, latest version), for the lead's prompt. */
-  taskPagesMade: (taskId: string) => Array<{ title: string; pageId: string; version: number }> =
-    () => [];
+  /** The pages this task's agents made (title, pageId, latest version and its saved file). */
+  taskPagesMade: (
+    taskId: string,
+  ) => Array<{ title: string; pageId: string; version: number; file: string }> = () => [];
   /**
    * The page sections a task was given: none without a page link; null only when it was given
    * "all" and the version is gone (then a section id is checked only for its form).
@@ -308,6 +350,23 @@ export class TaskCoordinator {
     });
     this.executions.set(execution.id, execution);
     this.executionEnds.set(execution.id, { ended, end });
+  }
+  /**
+   * One step of the bookkeeping after an agent run ends. A step that fails is logged and the
+   * next ones still run, so the run always lets go of its slot and the task. When Kith shuts down
+   * the database closes after the runs it waited for: a step failing then is expected.
+   */
+  private afterRun(taskId: string, executionId: string, step: () => void): void {
+    try {
+      step();
+    } catch (error) {
+      if (!this.core.database.isOpen) return;
+      this.core.database.log.error("Ending an agent run failed", {
+        taskId,
+        executionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
   private unregister(executionId: string): void {
     const taskId = this.executions.get(executionId)?.taskId;
@@ -1432,7 +1491,7 @@ export class TaskCoordinator {
     const reopeningAnswer =
       hasMessage &&
       run.phase === "done" &&
-      this.workflows.get(taskId)?.documentAnswered === true &&
+      this.workflows.get(taskId)?.answeredInChat === true &&
       !task.archivedAt;
     if (reopeningAnswer) await this.awaitLeadTurnEnd(taskId);
     if (
@@ -3065,7 +3124,12 @@ export class TaskCoordinator {
           run.generation,
           suspended?.generation === run.generation ? suspended : null,
           (queued) =>
-            takeForTurn(value, queued, run.policy, this.attachments.list(taskId).length > 0),
+            takeForTurn(
+              value,
+              queued,
+              run.policy,
+              parseCriteria(this.repos.getTask(taskId)?.acceptanceCriteria).length > 0,
+            ),
         );
       });
     }
@@ -3154,10 +3218,12 @@ export class TaskCoordinator {
       .finally(() => {
         clearInterval(deadlineTimer);
         tick();
-        try {
-          // Setup errors and fenced executions can bypass the session's normal finish.
+        // Setup errors and fenced executions can bypass the session's normal finish.
+        this.afterRun(taskId, execution.id, () => {
           if (execution.messageId)
             this.transcript.finishAssistant(execution.messageId, "interrupted");
+        });
+        this.afterRun(taskId, execution.id, () => {
           const current = this.workflows.get(taskId);
           this.workflows.transaction(() => {
             if (current) {
@@ -3173,8 +3239,11 @@ export class TaskCoordinator {
             }
             if (timedOut) this.block(taskId, timeLimitMessage(run.policy.maxWallClockMs));
           });
-          this.workflows.release(execution.id);
-          this.unregister(execution.id);
+        });
+        this.afterRun(taskId, execution.id, () => this.workflows.release(execution.id));
+        this.afterRun(taskId, execution.id, () => this.unregister(execution.id));
+        this.afterRun(taskId, execution.id, () => {
+          const current = this.workflows.get(taskId);
           const phase = this.core.get(taskId)!.phase;
           const hasMail =
             current &&
@@ -3187,9 +3256,7 @@ export class TaskCoordinator {
             this.workflows.enqueue(taskId);
             queueMicrotask(() => void this.pump());
           }
-        } catch {
-          /* database shutdown follows awaited jobs */
-        }
+        });
       });
     execution.job = job;
     return "started";
@@ -3443,7 +3510,7 @@ export class TaskCoordinator {
       .finally(() => {
         clearInterval(hangTimer);
         tick();
-        try {
+        this.afterRun(taskId, execution.id, () => {
           const current = this.workflows.get(taskId);
           if (current)
             this.workflows.transaction(() => {
@@ -3460,12 +3527,10 @@ export class TaskCoordinator {
                 );
               this.workflows.save(taskId, current);
             });
-          this.workflows.release(execution.id);
-          this.unregister(execution.id);
-          if (this.helperWaiting.size) queueMicrotask(() => void this.pump());
-        } catch {
-          /* database shutdown follows awaited jobs */
-        }
+        });
+        this.afterRun(taskId, execution.id, () => this.workflows.release(execution.id));
+        this.afterRun(taskId, execution.id, () => this.unregister(execution.id));
+        if (this.helperWaiting.size) queueMicrotask(() => void this.pump());
       });
   }
   supervisorPrompt(taskId: string, turn?: LeadTurn) {
@@ -4070,7 +4135,7 @@ export class TaskCoordinator {
     const grew = Math.max(0, size - (job.checkedSize ?? 0));
     const minutes = Math.max(1, Math.round(running / 60_000));
     const end = output.trim();
-    const note = `Kith note: check-in on your job ${job.id} ("${job.name}"), running for about ${minutes} minute${minutes === 1 ? "" : "s"}. Its log grew by ${grew} bytes since ${count ? "the last check-in" : "it started"}.${end ? ` The end of its log:\n${end.slice(-3000)}` : " It has printed nothing."}\nIts full log is ${logFile}. If it is progressing, end your turn (say you are waiting for the job): Kith wakes you when it ends. If it is stuck, stop it with {"job_stop":"${job.id}"} and start it again, from its latest save if it has one.`;
+    const note = `Kith note: check-in on your job ${job.id} ("${job.name}"), running for about ${minutes} minute${minutes === 1 ? "" : "s"}. Its log grew by ${grew} bytes since ${count ? "the last check-in" : "it started"}.${end ? ` The end of its log:\n${end.slice(-3000)}` : " It has printed nothing."}\nIts full log is ${logFile}. If it is progressing, end your turn (say you are waiting for the job): Kith wakes you when it ends. If it is stuck, stop it with {"kind":"job_stop","id":"${job.id}"} and start it again, from its latest save if it has one.`;
     this.workflows.mutate(taskId, run.generation, (value) => {
       const record = value.jobs?.find((entry) => entry.id === jobId);
       if (!record) return;

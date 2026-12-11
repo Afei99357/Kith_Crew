@@ -64,14 +64,14 @@ export async function createSessionGit(
     path.join(dir, "objects", "info", "alternates"),
     `${path.join(common, "objects")}\n`,
   );
-  // The repository's own ignore rules for this checkout (Kith's `.kith/`, the skill copies).
+  // The repository's own ignore rules for this checkout.
   let excludes = "";
   try {
     excludes = readFileSync(path.join(common, "info", "exclude"), "utf8");
   } catch {
     // none
   }
-  writeFileSync(path.join(dir, "info", "exclude"), `${excludes.trimEnd()}\n.kith/\n`);
+  writeFileSync(path.join(dir, "info", "exclude"), excludes);
   await runner.runOrThrow(worktree, git(dir, worktree, ["update-ref", branch, start]));
   await runner.runOrThrow(worktree, git(dir, worktree, ["symbolic-ref", "HEAD", branch]));
   await runner.runOrThrow(worktree, git(dir, worktree, ["read-tree", "HEAD"]));

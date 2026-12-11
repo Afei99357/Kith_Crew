@@ -1,22 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  closeSync,
-  constants,
   existsSync,
-  fstatSync,
-  ftruncateSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
-  unlinkSync,
   writeFileSync,
-  writeSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,67 +23,23 @@ import type { EventStore } from "../db/event-store.js";
 import type { Repositories } from "../db/repositories.js";
 import type { SkillRepository } from "../db/skill-repository.js";
 import type { Logger } from "../logger.js";
-import { runCommand } from "../util/process.js";
+import { taskSkillsDir } from "./task-files.js";
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const MAX_FILES = 200;
 const MAX_PACKAGE_BYTES = 5 * 1024 * 1024;
 const MAX_SKILL_BYTES = 512 * 1024;
-const PROVISION_DIR = join(".agents", "skills");
-
 /**
- * The file Kith writes into each skill copy it puts in an agent's folder: Kith's copy, not the
- * user's. It holds who put it there (the session) and the folders Kith had to create for it.
+ * The file an earlier Kith wrote into each skill copy it put in a task's working folder
+ * (`.agents/skills/<name>/`), beside a `.gitignore` of `*`. Kith no longer writes there; the mark
+ * says which leftover copies are Kith's (`cleanLegacyTaskFiles`), and it and that `.gitignore`
+ * are never part of a skill imported from such a copy.
  */
 export const KITH_SKILL_MARKER = ".kith-provisioned";
-
-/** The skills a lead or worker session gets in its folder (helpers get theirs as text). */
-export type SessionSkillRole = "lead" | "worker";
-
-/**
- * Beside the mark, in each copy: `*`, so Git sees nothing of the copy (`git status`, `git add
- * -A`) with no Git config or exclude file changed, in Kith's worktrees and the user's checkout.
- */
 const KITH_SKILL_IGNORE = ".gitignore";
 
-interface SkillMarker {
-  owner: string | null;
-  createdDirs: string[];
-}
-
-function readMarker(skillDir: string): SkillMarker | null {
-  try {
-    const value = JSON.parse(readFileSync(join(skillDir, KITH_SKILL_MARKER), "utf8")) as
-      | Partial<SkillMarker>
-      | undefined;
-    return {
-      owner: typeof value?.owner === "string" ? value.owner : null,
-      createdDirs: Array.isArray(value?.createdDirs)
-        ? value.createdDirs.filter((dir): dir is string => typeof dir === "string")
-        : [],
-    };
-  } catch {
-    return existsSync(join(skillDir, KITH_SKILL_MARKER)) ? { owner: null, createdDirs: [] } : null;
-  }
-}
-
-/** Whether `rel` (a path from a folder's root) is in a skill copy Kith put in that folder. */
-export function inKithSkillCopy(folder: string, rel: string): boolean {
-  const depth = PROVISION_DIR.split(sep).length + 1;
-  const parts = rel.split(/[\\/]/);
-  return parts.length >= depth && isKithSkillCopy(folder, parts.slice(0, depth).join("/"));
-}
-
-/** Whether `rel` (a path from a folder's root) is a skill copy Kith put in that folder. */
-export function isKithSkillCopy(folder: string, rel: string): boolean {
-  const parts = rel.split(/[\\/]/);
-  const base = PROVISION_DIR.split(sep);
-  return (
-    parts.length === base.length + 1 &&
-    base.every((part, index) => parts[index] === part) &&
-    existsSync(join(folder, rel, KITH_SKILL_MARKER))
-  );
-}
+/** The skills a lead or worker session gets (helpers get theirs as text). */
+export type SessionSkillRole = "lead" | "worker";
 
 interface PackageInfo {
   name: string;
@@ -356,7 +304,7 @@ const isBuiltInName = (name: string) =>
   BUILT_IN_PAGE_SKILLS.includes(name) || BUILT_IN_TASK_SKILLS.includes(name);
 
 /** Where a page agent finds its skills, relative to its working folder, written with `/`. */
-export const PAGE_SKILLS_DIR = PROVISION_DIR.split(sep).join("/");
+export const PAGE_SKILLS_DIR = ".agents/skills";
 /**
  * In a task's folder of page skill copies: the pictures `preview_page` writes for the task's
  * agents (Kith writes them; the agents read them). Left in place when the copies are updated.
@@ -1017,118 +965,66 @@ export class SkillsService {
   }
 
   /**
-   * Copies the task's skills for `role` (those without roles, and those for it) into
-   * `worktreePath`/.agents/skills, kept out of Git, and takes out Kith's copies of the task's
-   * other skills (another role's, from a folder the lead and a step share). Each copy is marked
-   * as Kith's (with `owner`, the session that made it), so a later session or task replaces
-   * Kith's earlier copies; a folder of that name that is not Kith's stops it. In the user's own
-   * checkout (`inPlace`) only the repository's exclude file is written, never its Git config,
-   * and the session removes its copies when it ends (`removeSkillCopies`).
+   * Kith's copies of the task's skills for `role` (those without roles, and those for it), in
+   * its data folder: `<dataDir>/task-skills/<taskId>/<role>-<hash>/<name>/`, never in the task's
+   * working folder. A folder is written once, in full, under a name made from what it holds (a
+   * staging folder renamed into place), so a session never reads a half-written one and parallel
+   * sessions share it. The session's sandbox opens `folder` read-only; `manifest` lists each
+   * SKILL.md by its full path. Removed with the task's other files when it ends (`removeTaskFiles`).
    */
-  async provisionTask(
+  provisionTask(
     taskId: string,
-    worktreePath: string,
     role: SessionSkillRole,
-    options: { inPlace?: boolean; owner?: string } = {},
-  ): Promise<{
+  ): {
     manifest: string;
     /** The lines of `manifest` for skills whose roles include `role`. */
     forRole: string;
     /** The lines of `manifest` for skills without roles. */
     general: string;
-    provisioned: string[];
-    removed: string[];
-  }> {
+    /** The folder of copies; null when the task has no skills for `role`. */
+    folder: string | null;
+  } {
     const all = this.skills.listSnapshots(taskId);
-    if (all.length === 0)
-      return { manifest: "", forRole: "", general: "", provisioned: [], removed: [] };
+    const none = { manifest: "", forRole: "", general: "", folder: null };
+    if (all.length === 0) return none;
     for (const snapshot of all) this.verifySnapshot(snapshot);
     const rolesOf = new Map(all.map((snapshot) => [snapshot.id, this.snapshotRoles(snapshot)]));
-    const forRole = (snapshot: TaskSkillSnapshot) => {
-      const roles = rolesOf.get(snapshot.id);
-      return roles === null || roles?.includes(role) === true;
-    };
-    const snapshots = all.filter(forRole);
-    const others = all.filter((snapshot) => !forRole(snapshot));
-    const provisioned = new Set<string>();
-    // The folders Kith creates for the copies, removed with the last copy (in the user's checkout).
-    const createdDirs = new Set(
-      [".agents", PROVISION_DIR].filter((dir) => !existsSync(join(worktreePath, dir))),
-    );
-    // In the user's checkout only the marker says a copy is Kith's: Kith's copies leave at each
-    // session's end, so a folder there now may be the user's own, whatever Kith did before.
-    const owned = (snapshot: TaskSkillSnapshot, rel: string) =>
-      isKithSkillCopy(worktreePath, rel) ||
-      (!options.inPlace && snapshot.provisionedPaths.includes(rel));
-    // Every folder is checked before any is copied: a user's own folder stops all of it.
-    for (const snapshot of snapshots) {
-      const rel = join(PROVISION_DIR, snapshot.name);
-      assertInside(worktreePath, join(worktreePath, rel));
-      const destination = join(worktreePath, rel);
-      if (existsSync(destination) && !owned(snapshot, rel)) {
-        this.events.append("skills.collision", {
-          taskId,
-          payload: { name: snapshot.name, path: destination },
-        });
-        throw new HarnessError(
-          "VALIDATION_ERROR",
-          `Worktree already contains a skill at ${rel}; refusing to overwrite it.`,
-          false,
-          { path: destination },
-        );
+    const snapshots = all
+      .filter((snapshot) => {
+        const roles = rolesOf.get(snapshot.id);
+        return roles === null || roles?.includes(role) === true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (snapshots.length === 0) return none;
+    const hash = createHash("sha256");
+    for (const snapshot of snapshots) hash.update(`${snapshot.name}\0${snapshot.contentHash}\0`);
+    const root = taskSkillsDir(this.config.dataDir, taskId);
+    const folder = join(root, `${role}-${hash.digest("hex").slice(0, 16)}`);
+    if (!existsSync(folder)) {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      const staging = mkdtempSync(join(root, `.staging-${role}-`));
+      try {
+        for (const snapshot of snapshots)
+          copyPackage(snapshot.snapshotDirectory, join(staging, snapshot.name));
+        renameSync(staging, folder);
+      } catch (error) {
+        rmSync(staging, { recursive: true, force: true });
+        // Another session of the task wrote the same folder first: it holds the same copies.
+        if (!existsSync(folder)) throw error;
       }
-    }
-    // Kith's copies of another role's skills leave this folder; the folders Kith created for
-    // them pass to this session's copies. Only a copy with Kith's mark: a folder of that name
-    // without it may be the user's (even committed).
-    const removed: string[] = [];
-    for (const snapshot of others) {
-      const rel = join(PROVISION_DIR, snapshot.name);
-      const destination = join(worktreePath, rel);
-      if (!isKithSkillCopy(worktreePath, rel)) continue;
-      for (const dir of readMarker(destination)?.createdDirs ?? []) createdDirs.add(dir);
-      removeKithCopy(destination);
-      removed.push(rel);
-      this.events.append("skills.unprovisioned", {
-        taskId,
-        // The session's role the folder is now for, and the roles the removed skill is for.
-        payload: {
-          name: snapshot.name,
-          path: rel,
-          forRole: role,
-          roles: rolesOf.get(snapshot.id) ?? null,
-        },
-      });
-    }
-    // Nothing for this role: the folders Kith created leave once empty (deepest first), so the
-    // checkout is as it was.
-    if (snapshots.length === 0) removeEmptyDirs(worktreePath, createdDirs);
-    for (const snapshot of snapshots) {
-      const rel = join(PROVISION_DIR, snapshot.name);
-      const destination = join(worktreePath, rel);
-      const earlier = existsSync(destination) ? readMarker(destination) : null;
-      if (existsSync(destination)) removeKithCopy(destination);
-      // Out of Git from inside the copy: no Git config or exclude file is touched. Written first,
-      // so Git never sees the copy's files, even while they are written: a check of the folder
-      // (a review's "unchanged since the checks") can run at the same time.
-      mkdirSync(destination, { recursive: true, mode: 0o700 });
-      writeFileSync(join(destination, KITH_SKILL_IGNORE), "*\n");
-      copyPackage(snapshot.snapshotDirectory, destination, KITH_SKILL_IGNORE);
-      const marker: SkillMarker = {
-        owner: options.owner ?? null,
-        createdDirs: [...new Set([...(earlier?.createdDirs ?? []), ...createdDirs])],
-      };
-      writeFileSync(join(destination, KITH_SKILL_MARKER), JSON.stringify(marker));
-      const paths = [...new Set([...snapshot.provisionedPaths, rel])];
-      this.skills.setSnapshotProvisionedPaths(snapshot.id, paths);
-      provisioned.add(rel);
-      this.events.append("skills.provisioned", {
-        taskId,
-        payload: { skillId: snapshot.skillId, name: snapshot.name, path: rel, role },
-      });
+      for (const snapshot of snapshots)
+        this.events.append("skills.provisioned", {
+          taskId,
+          payload: {
+            skillId: snapshot.skillId,
+            name: snapshot.name,
+            path: join(folder, snapshot.name),
+            role,
+          },
+        });
     }
     const line = (snapshot: TaskSkillSnapshot) => {
-      const path = `${join(PROVISION_DIR, snapshot.name)}/SKILL.md`;
+      const path = join(folder, snapshot.name, "SKILL.md");
       let description: string | null = null;
       try {
         description = parseFrontmatter(
@@ -1144,39 +1040,9 @@ export class SkillsService {
       manifest: list(snapshots),
       forRole: list(snapshots.filter((snapshot) => rolesOf.get(snapshot.id) !== null)),
       general: list(snapshots.filter((snapshot) => rolesOf.get(snapshot.id) === null)),
-      provisioned: [...provisioned],
-      removed,
+      folder,
     };
   }
-
-  /**
-   * Removes the skill copies the session `owner` put in `folder` (a copy a later session made is
-   * left), then the folders Kith created for them once empty. Returns the removed paths. A
-   * user's own skill folder is never touched. Nothing here waits, so a session putting its
-   * copies in the folder at the same time sees all of this removal or none of it.
-   */
-  async removeSkillCopies(folder: string, owner: string): Promise<string[]> {
-    const root = join(folder, PROVISION_DIR);
-    let names: string[] = [];
-    try {
-      names = readdirSync(root);
-    } catch {
-      return [];
-    }
-    const removed: string[] = [];
-    const created = new Set<string>();
-    for (const name of names.sort()) {
-      const rel = join(PROVISION_DIR, name);
-      const marker = readMarker(join(folder, rel));
-      if (!marker || marker.owner !== owner) continue;
-      removeKithCopy(join(folder, rel));
-      removed.push(rel);
-      for (const dir of marker.createdDirs) created.add(dir);
-    }
-    removeEmptyDirs(folder, created);
-    return removed;
-  }
-
   /**
    * The skills a helper gets, in its prompt: those for helpers as text (a helper writes nothing
    * in the asker's folder); those without roles by name and description only, never by path
@@ -1241,32 +1107,7 @@ export class SkillsService {
         ? `Read when ${planning ? "the request matches" : "your step matches"} its description:\n${general}\n`
         : "",
     ].join("");
-    return `\nSkills for this task (how-to guides the user chose for this kind of work). The user's request sets what is delivered. ${how} Kith's rules come in two kinds. Fixed rules always apply: roles, permissions and the sandbox, protected files, jobs, the project's required checks, the command channel, and the formats of plans and reports. If a skill asks for something they don't allow, follow Kith and say so. Defaults (the usual step boundaries, methods and evidence for this kind of work) apply unless a skill says otherwise: then follow the skill. The user's acceptance criteria and Kith's required checks stay binding either way. Paths are relative to your working directory:\n${listed}`;
-  }
-
-  /**
-   * Keeps the folder `rel` (in `worktreePath`) out of Git, as Kith's skill copies are: a
-   * `.gitignore` of `*` inside it, so no Git config or exclude file changes. In the user's own
-   * checkout (`inPlace`) a line in its repository's exclude file instead, so no folder is made
-   * there before it is needed. Nothing happens outside a Git checkout.
-   */
-  async excludeFromWorktree(
-    worktreePath: string,
-    rel: string,
-    options: { inPlace?: boolean } = {},
-  ): Promise<void> {
-    if (options.inPlace) {
-      const common = await runCommand("git", ["-C", worktreePath, "rev-parse", "--git-common-dir"]);
-      if (common.code === 0)
-        appendExcludeLine(
-          join(resolve(worktreePath, common.stdout.trim()), "info", "exclude"),
-          rel,
-        );
-      return;
-    }
-    const folder = join(worktreePath, rel);
-    assertInside(worktreePath, folder);
-    writeIgnoreAll(worktreePath, rel);
+    return `\nSkills for this task (how-to guides the user chose for this kind of work). The user's request sets what is delivered. ${how} Kith's rules come in two kinds. Fixed rules always apply: roles, permissions and the sandbox, protected files, jobs, the project's required checks, the command channel, and the formats of plans and reports. If a skill asks for something they don't allow, follow Kith and say so. Defaults (the usual step boundaries, methods and evidence for this kind of work) apply unless a skill says otherwise: then follow the skill. The user's acceptance criteria and Kith's required checks stay binding either way. Each skill's SKILL.md is in Kith's folder for this task, outside your working folder (read-only); links in a skill are relative to its own folder:\n${listed}`;
   }
 
   private validateInput(input: SkillInput): void {
@@ -1301,120 +1142,5 @@ export class SkillsService {
 
   private newSkillId(): string {
     return `skl_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
-  }
-}
-
-/**
- * Writes a `.gitignore` of `*` in `root/rel` (one folder level, in an agent's folder) without
- * following a link: `rel` must be a real folder (made if missing), the `.gitignore` a regular
- * file or missing, and the file Kith opened must be exactly `root/rel/.gitignore`. Anything else
- * is refused (thrown) and nothing is written: the agent may have put a link there.
- */
-function writeIgnoreAll(root: string, rel: string): void {
-  const refuse = (what: string) =>
-    new HarnessError(
-      "VALIDATION_ERROR",
-      `${what} in ${root} is not a real folder or file (a link?); Kith will not write through it.`,
-      false,
-      { path: join(root, rel) },
-    );
-  const folder = join(root, rel);
-  let stat = lstatSync(folder, { throwIfNoEntry: false });
-  if (!stat) {
-    mkdirSync(folder, { mode: 0o755 });
-    stat = lstatSync(folder);
-  }
-  if (!stat.isDirectory()) throw refuse(rel);
-  const ignore = join(folder, ".gitignore");
-  const existing = lstatSync(ignore, { throwIfNoEntry: false });
-  if (existing && !existing.isFile()) throw refuse(join(rel, ".gitignore"));
-  const flags =
-    constants.O_RDWR |
-    constants.O_NOFOLLOW |
-    (existing ? 0 : constants.O_CREAT | constants.O_EXCL) |
-    (constants.O_NONBLOCK ?? 0);
-  const fd = openSync(ignore, flags, 0o644);
-  try {
-    const opened = fstatSync(fd);
-    // A folder on the way swapped for a link after the checks above: the open file is elsewhere.
-    const exact = join(realpathSync(root), rel, ".gitignore");
-    const where = process.platform === "linux" ? `/proc/self/fd/${fd}` : ignore;
-    const at = realpathSync(where);
-    const same =
-      at === exact &&
-      (process.platform === "linux" ||
-        (lstatSync(ignore).ino === opened.ino && lstatSync(ignore).dev === opened.dev));
-    if (!opened.isFile() || opened.nlink !== 1 || !same) {
-      // This call made an empty file wherever the open landed: removed, if it is still that file.
-      if (!existing) unlinkCreated(at, opened);
-      throw refuse(join(rel, ".gitignore"));
-    }
-    if (existing && readFileSync(fd, "utf8") === "*\n") return;
-    ftruncateSync(fd, 0);
-    writeSync(fd, "*\n", 0);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/**
- * Removes the empty file `writeIgnoreAll` created at `path` (where its open landed) when the file
- * there is still the one it opened; anything else there is left alone.
- */
-function unlinkCreated(path: string, opened: { ino: number; dev: number }): void {
-  try {
-    const now = lstatSync(path);
-    if (now.isFile() && now.size === 0 && now.ino === opened.ino && now.dev === opened.dev)
-      unlinkSync(path);
-  } catch {
-    // gone already
-  }
-}
-
-/** Adds `/<rel>` to a Git exclude file once. */
-/** Adds `rel`'s line to an exclude file; false when the line was there already. */
-function appendExcludeLine(excludeFile: string, rel: string): boolean {
-  mkdirSync(dirname(excludeFile), { recursive: true });
-  const line = `/${rel.split(sep).join("/")}`;
-  let existing = "";
-  try {
-    existing = readFileSync(excludeFile, "utf8");
-  } catch {
-    existing = "";
-  }
-  if (existing.split("\n").includes(line)) return false;
-  writeFileSync(
-    excludeFile,
-    `${existing}${existing.endsWith("\n") || existing.length === 0 ? "" : "\n"}${line}\n`,
-  );
-  return true;
-}
-
-/**
- * Removes a copy Kith put in an agent's folder, its `.gitignore` last: Git never sees the copy's
- * files while they are removed.
- */
-function removeKithCopy(folder: string): void {
-  let entries: string[] = [];
-  try {
-    entries = readdirSync(folder);
-  } catch {
-    // Already gone.
-  }
-  for (const entry of entries)
-    if (entry !== KITH_SKILL_IGNORE) rmSync(join(folder, entry), { recursive: true, force: true });
-  rmSync(folder, { recursive: true, force: true });
-}
-
-/** Removes the folders in `dirs` (Kith's `.agents/skills` and `.agents`) that are empty, deepest first. */
-function removeEmptyDirs(folder: string, dirs: Iterable<string>): void {
-  for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
-    if (![".agents", PROVISION_DIR].includes(dir)) continue;
-    try {
-      if (readdirSync(join(folder, dir)).length === 0)
-        rmSync(join(folder, dir), { recursive: true });
-    } catch {
-      // already gone
-    }
   }
 }

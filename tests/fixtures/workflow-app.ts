@@ -36,6 +36,8 @@ export type Behavior = {
   /** Every writing turn's prompt. */
   writerPrompts?: string[];
   onDecision?: (decision: LeadDecision) => void;
+  /** The task's acceptance criteria; default "Result exists", "" for none. */
+  criteria?: string;
   onWorkerReview?: (assignmentId: string) => Partial<LeadDecision>;
   /** Kith refused the lead's review_result: what the lead changes before answering again. */
   onRefusedReview?: (message: string) => Partial<LeadDecision>;
@@ -925,7 +927,7 @@ export async function fixture(
       projectId: project.id,
       title: "Workflow task",
       prompt: "Build result",
-      acceptanceCriteria: "Result exists",
+      acceptanceCriteria: options.criteria ?? "Result exists",
     },
     policy: {
       leadAgentId: thirdLead ?? (options.secondAgentLeads ? behavior.workers[1] : leadId),
@@ -990,7 +992,7 @@ export async function finished(
  */
 export function withoutSkillsSection(prompt: string): string {
   return prompt.replace(
-    /\nSkills for this task \([\s\S]*?Paths are relative to your working directory:\n(?:(?:- [^\n]*|Read (?:before|when) [^\n]*:)\n?)*/g,
+    /\nSkills for this task \([\s\S]*?links in a skill are relative to its own folder:\n(?:(?:- [^\n]*|Read (?:before|when) [^\n]*:)\n?)*/g,
     "\n",
   );
 }

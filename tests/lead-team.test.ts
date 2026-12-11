@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { RuntimeAdapterContext, SessionStartInput, TurnInput } from "@kith/adapter-contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../apps/server/src/app.js";
@@ -44,11 +44,14 @@ interface Script {
   peak: number;
 }
 
-/** The skill folders in `.agents/skills` of `cwd`, sorted; [] when there are none. */
-const skillsIn = (cwd: string) =>
-  existsSync(join(cwd, ".agents", "skills"))
-    ? readdirSync(join(cwd, ".agents", "skills")).sort()
-    : [];
+/**
+ * The skill folders in the folder of copies a prompt lists (`- name (<folder>/<name>/SKILL.md)`),
+ * sorted; [] when it lists none. Kith's copies are in its data folder, never the session's.
+ */
+const skillsIn = (prompt: string) => {
+  const listed = /\n- [a-z0-9-]+ \((\/[^)\s]+)\/SKILL\.md\)/.exec(prompt)?.[1];
+  return listed && existsSync(dirname(listed)) ? readdirSync(dirname(listed)).sort() : [];
+};
 
 class TeamLead extends FakeAdapter {
   input!: SessionStartInput;
@@ -58,15 +61,20 @@ class TeamLead extends FakeAdapter {
   override async createSession(input: SessionStartInput, context: RuntimeAdapterContext) {
     this.input = input;
     this.script.sessions.push(input);
-    this.script.skillDirs.push({
-      cwd: input.cwd,
-      readOnly: input.readOnly,
-      names: skillsIn(input.cwd),
-    });
+    this.recorded = false;
     return super.createSession(input, context);
   }
+  private recorded = false;
   override async startTurn(input: TurnInput, context: RuntimeAdapterContext) {
     const { text } = input;
+    if (!this.recorded) {
+      this.recorded = true;
+      this.script.skillDirs.push({
+        cwd: this.input.cwd,
+        readOnly: this.input.readOnly,
+        names: skillsIn(text),
+      });
+    }
     const done = (message: string) => {
       context.emit({
         type: "message.completed",
@@ -450,7 +458,7 @@ describe("lead as team lead", () => {
     const { script } = await team(["only"]);
     // The role's own skills are for every task: read before starting, not only when they match.
     expect(script.prompts[0]).toContain(
-      "Read before you plan (for every task you lead):\n- kith-planning (.agents/skills/kith-planning/SKILL.md)",
+      "Read before you plan (for every task you lead):\n- kith-planning (",
     );
     expect(script.prompts[0]).toContain("- kith-reviewing (");
     expect(script.prompts[0]).toContain("- kith-prove-it (");
@@ -473,11 +481,12 @@ describe("lead as team lead", () => {
   it("tells the lead and every worker which skills the task has and when to use them", async () => {
     const { script, state } = await team(["only"], { skill: true });
     expect(state.reviewReady).toBe(true);
+    // Its path is Kith's copy for the task, in the data folder.
     const line =
-      "- careful-checks (.agents/skills/careful-checks/SKILL.md): Use before reporting work as done";
-    expect(script.prompts[0]).toContain(line);
+      /- careful-checks \(\/\S+\/task-skills\/tsk_\w+\/(lead|worker)-\w+\/careful-checks\/SKILL\.md\): Use before reporting work as done/;
+    expect(script.prompts[0]).toMatch(line);
     expect(script.workerPrompts.length).toBeGreaterThan(0);
-    for (const prompt of script.workerPrompts) expect(prompt).toContain(line);
+    for (const prompt of script.workerPrompts) expect(prompt).toMatch(line);
     // The lead plans with a skill: the steps and what each must produce, checked in review.
     expect(script.prompts[0]).toContain("read its SKILL.md before you plan");
     expect(script.prompts[0]).toContain("Write those requirements into the steps");

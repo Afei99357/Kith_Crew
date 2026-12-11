@@ -1,21 +1,16 @@
-import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   constants,
   existsSync,
-  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   readSync,
   realpathSync,
-  renameSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -23,16 +18,27 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { HarnessError, type PageRuntime, runtimeProviderInfo } from "@kith/contracts";
 import type { HarnessConfig } from "../config.js";
+import {
+  type CredentialSync,
+  codexAccount,
+  digestOf,
+  leftLogin,
+  parseLogin,
+  readAccountLogins,
+  readHomeLogin,
+  replaceFile,
+  syncLinkedLogin,
+  typeOf,
+} from "../sandbox/login-link.js";
 import { OPENCODE_PROVIDERS, type ProviderHome } from "../sandbox/provider-access.js";
 import { providerHome } from "../sandbox/provider-homes.js";
 import { claudeTokenLogin, readClaudeToken } from "../services/claude-token.js";
 import { runtimeConfigRoot } from "../services/runtime-discovery.js";
 import { readJsonc } from "../util/jsonc.js";
-import { removeFile } from "../util/remove-file.js";
 import { PAGE_ID } from "./page-store.js";
 import { removeFromWork } from "./work-files.js";
 
-export type { PageRuntime };
+export type { CredentialSync, PageRuntime };
 
 /**
  * How a page home reaches one CLI's login and settings: one entry per runtime that makes pages.
@@ -346,7 +352,6 @@ function piSettingsVariables(config: string, provider: string | null): string[] 
 }
 
 /** A refreshed login larger than this is not a login: it is not written back. */
-const MAX_CREDENTIAL_BYTES = 1024 * 1024;
 
 export interface PageProviderHome {
   runtime: PageRuntime;
@@ -498,15 +503,6 @@ export function pageProviderHome(
   return page;
 }
 
-/** Whether the home holds something other than a link where its login link goes. */
-function leftLogin(entry: string): boolean {
-  try {
-    return !lstatSync(entry).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
 /** The credential file a page home linked last, from its marker (null: none or unreadable). */
 function linkedLogin(marker: string): string | null {
   try {
@@ -516,68 +512,6 @@ function linkedLogin(marker: string): string | null {
     return path.isAbsolute(value) ? value : null;
   } catch {
     return null;
-  }
-}
-
-/** What syncPageCredentials did. A refusal names why, never the file's contents. */
-export type CredentialSync =
-  | { result: "unchanged" }
-  | { result: "relinked" }
-  | { result: "written-back" }
-  | { result: "refused"; reason: string };
-
-/** The account a Codex login belongs to (`tokens.account_id`). */
-function codexAccount(login: Record<string, unknown>): string | null {
-  const tokens = login.tokens;
-  if (!tokens || typeof tokens !== "object") return null;
-  const id = (tokens as Record<string, unknown>).account_id;
-  return typeof id === "string" && id ? id : null;
-}
-
-function parseLogin(bytes: Buffer): Record<string, unknown> | null {
-  try {
-    const value: unknown = JSON.parse(bytes.toString("utf8"));
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A refreshed login the page home holds, read without following a link and without reading more
- * than a login can be, or why it is not one.
- */
-function readPageLogin(
-  entry: string,
-): { bytes: Buffer; login: Record<string, unknown>; mtimeMs: number } | { refused: string } {
-  let fd: number;
-  try {
-    fd = openSync(entry, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch {
-    return { refused: "the login in the page home is not a file" };
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) return { refused: "the login in the page home is not a file" };
-    if (stat.size < 1 || stat.size > MAX_CREDENTIAL_BYTES)
-      return { refused: "the login in the page home is empty or too large" };
-    const buffer = Buffer.alloc(MAX_CREDENTIAL_BYTES + 1);
-    let length = 0;
-    for (;;) {
-      const read = readSync(fd, buffer, length, buffer.length - length, length);
-      if (read === 0) break;
-      length += read;
-      if (length > MAX_CREDENTIAL_BYTES)
-        return { refused: "the login in the page home is empty or too large" };
-    }
-    const bytes = buffer.subarray(0, length);
-    const login = parseLogin(bytes);
-    if (!login) return { refused: "the login in the page home is not a login file" };
-    return { bytes, login, mtimeMs: stat.mtimeMs };
-  } finally {
-    closeSync(fd);
   }
 }
 
@@ -596,73 +530,15 @@ export function syncPageCredentials(page: PageProviderHome): CredentialSync {
   // A login held in the environment: no file to write back.
   if (page.credentialFiles.length === 0) return { result: "unchanged" };
   const credential = page.credentialFiles[0]!;
-  if (!existsSync(credential)) throw signInError(page.runtime, credential);
-  const entry = path.join(page.home.root, path.basename(credential));
-  let stat: ReturnType<typeof lstatSync> | null = null;
-  try {
-    stat = lstatSync(entry);
-  } catch {
-    // no entry yet
-  }
-  if (stat?.isSymbolicLink() && readlinkSync(entry) === credential) return { result: "unchanged" };
-  let outcome: CredentialSync = { result: "relinked" };
-  if (stat && !stat.isSymbolicLink()) {
-    const read = readPageLogin(entry);
-    if ("refused" in read) outcome = { result: "refused", reason: read.refused };
-    else outcome = writeBack(page, credential, read);
-  } else if (stat)
-    outcome = { result: "refused", reason: "the login in the page home is not a file" };
-  // Whatever the session left there is moved out of its reach before it is removed.
-  removeFromWork(entry, path.dirname(page.home.root));
-  symlinkSync(credential, entry);
-  return outcome;
-}
-
-function writeBack(
-  page: PageProviderHome,
-  credential: string,
-  fresh: { bytes: Buffer; login: Record<string, unknown>; mtimeMs: number },
-): CredentialSync {
-  const target = realpathSync(credential);
-  const current = statSync(target);
-  if (fresh.mtimeMs <= current.mtimeMs)
-    return { result: "refused", reason: "the login in the page home is older than yours" };
-  const accountOf = PAGE_RUNTIME_SPECS[page.runtime].accountOf ?? (() => null);
-  const freshAccount = accountOf(fresh.login);
-  if (freshAccount !== null) {
-    let currentLogin: Record<string, unknown> | null = null;
-    try {
-      // The real file is writable from the session (through the link): never read more than a login.
-      if (current.isFile() && current.size <= MAX_CREDENTIAL_BYTES)
-        currentLogin = parseLogin(readFileSync(target));
-    } catch {
-      // unreadable: no account to compare
-    }
-    const currentAccount = currentLogin ? accountOf(currentLogin) : null;
-    if (currentAccount !== null && currentAccount !== freshAccount)
-      return { result: "refused", reason: "the login in the page home is another account" };
-  }
-  replaceFile(target, fresh.bytes, current.mode & 0o777);
-  return { result: "written-back" };
-}
-
-/**
- * Replaces a file at once: a temp file beside it (created new, with `mode`), then a rename, so a
- * reader never sees half of it and a login kept as a link by a dotfile manager stays one (callers
- * pass the file the link points at).
- */
-function replaceFile(target: string, bytes: Buffer | string, mode: number): void {
-  const temp = path.join(
-    path.dirname(target),
-    `.${path.basename(target)}.kith-${randomBytes(6).toString("hex")}`,
-  );
-  try {
-    writeFileSync(temp, bytes, { mode, flag: "wx" });
-    chmodSync(temp, mode);
-    renameSync(temp, target);
-  } finally {
-    removeFile(temp);
-  }
+  return syncLinkedLogin({
+    entry: path.join(page.home.root, path.basename(credential)),
+    credential,
+    trashParent: path.dirname(page.home.root),
+    signIn: () => signInError(page.runtime, credential),
+    ...(PAGE_RUNTIME_SPECS[page.runtime].accountOf
+      ? { accountOf: PAGE_RUNTIME_SPECS[page.runtime].accountOf }
+      : {}),
+  });
 }
 
 /**
@@ -743,16 +619,6 @@ function providerOf(model: string | undefined): string | null {
   const at = model?.indexOf("/") ?? -1;
   return at > 0 ? model!.slice(0, at) : null;
 }
-
-const digestOf = (entry: unknown) =>
-  createHash("sha256")
-    .update(JSON.stringify(entry ?? null))
-    .digest("hex");
-
-const typeOf = (entry: unknown) =>
-  entry && typeof entry === "object" && typeof (entry as { type?: unknown }).type === "string"
-    ? (entry as { type: string }).type
-    : null;
 
 /**
  * The page home of a CLI whose login file holds several providers' logins (OpenCode, pi). Its own
@@ -990,16 +856,6 @@ function storedLogin(
   }
 }
 
-function readAccountLogins(file: string): Record<string, unknown> | null {
-  try {
-    const stat = statSync(file);
-    if (!stat.isFile() || stat.size > MAX_CREDENTIAL_BYTES) return null;
-    return parseLogin(readFileSync(file));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Host side, before a page session starts and after it ends, for a home with Kith's copy of the
  * login. When the copy's entry is not the one Kith put there (a CLI that refreshed its token),
@@ -1027,7 +883,7 @@ function syncLoginCopy(page: PageProviderHome, copy: LoginCopy): CredentialSync 
     // no copy yet
   }
   if (present) {
-    const read = readPageLogin(entry);
+    const read = readHomeLogin(entry);
     if ("refused" in read) outcome = { result: "refused", reason: read.refused };
     else if (!previous) outcome = { result: "relinked" };
     else {

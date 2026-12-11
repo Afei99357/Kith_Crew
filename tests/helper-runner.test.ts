@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeAdapterContext, SessionStartInput } from "@kith/adapter-contract";
@@ -120,17 +120,12 @@ describe("helper sessions", () => {
       id("kith-planning"),
       id("kith-test-first"),
     ]);
-    // A worker's folder, its skills already in place.
+    // A worker's folder: the helper writes nothing in it.
     const workerDir = mkdtempSync(join(tmpdir(), "kith-helper-worker-"));
     try {
       execFileSync("git", ["init", "-q"], { cwd: workerDir });
-      await skills.provisionTask(ctx.taskId, workerDir, "worker");
-      const names = () =>
-        existsSync(join(workerDir, ".agents", "skills"))
-          ? readdirSync(join(workerDir, ".agents", "skills")).sort()
-          : [];
+      const names = () => readdirSync(workerDir).sort();
       const before = names();
-      expect(before).toEqual(["kith-test-first"]);
       ctx.ask(
         question("q1", 1, {
           cwd: workerDir,
@@ -145,7 +140,7 @@ describe("helper sessions", () => {
       expect(prompt).toContain("### kith-research");
       expect(prompt).not.toMatch(/kith-planning|kith-test-first/);
       // Never by path: the asker's copies may be gone when a helper reads them.
-      expect(prompt).not.toContain(".agents/skills");
+      expect(prompt).not.toContain("task-skills");
       // The skills come after the question.
       expect(prompt.indexOf("### kith-research")).toBeGreaterThan(prompt.indexOf("Question: "));
       expect(names()).toEqual(before);

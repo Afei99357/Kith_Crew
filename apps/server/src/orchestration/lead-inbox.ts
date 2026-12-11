@@ -38,20 +38,37 @@ function decisionStage(state: WorkflowState): LeadStage {
     : current;
 }
 
+/**
+ * Whether a `reply` now answers the task itself: the lead is planning, nothing is planned or
+ * delivered yet, and the user set no acceptance criteria (criteria ask for a checked result).
+ * Such a reply ends the task as "Answered in Chat." (`supervisor-protocol.ts`).
+ */
+export function canAnswerInChat(
+  stage: LeadStage,
+  state: Pick<WorkflowState, "plan" | "completion">,
+  hasCriteria: boolean,
+): boolean {
+  return stage.kind === "plan" && !hasCriteria && !state.plan.length && !state.completion;
+}
+
 /** The turn the lead takes next; the inbox repository marks its messages as being read. */
 export function takeForTurn(
   state: WorkflowState,
   inbox: InboxRow[],
   policy: LeadRun["policy"],
-  hasAttachments = false,
+  hasCriteria = true,
 ): LeadTurn {
   const queued = queuedMessages(inbox);
   const stage = decisionStage(state);
+  const actions = validActions(stage, policy, { messages: queued.length > 0 });
   return {
     stage,
     actions: [
-      ...validActions(stage, policy, { messages: queued.length > 0 }),
-      ...(hasAttachments && stage.kind === "plan" && !queued.length ? ["reply" as const] : []),
+      ...actions,
+      // A request that only asks is answered in Chat, on the first turn like on any later one.
+      ...(canAnswerInChat(stage, state, hasCriteria) && !actions.includes("reply")
+        ? ["reply" as const]
+        : []),
       ...(state.completion?.kind === "already_satisfied" &&
       state.completion.status === "review" &&
       queued.some((message) => message.reviewResultId === state.completion?.id)

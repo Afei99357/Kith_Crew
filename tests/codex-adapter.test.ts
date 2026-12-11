@@ -307,7 +307,14 @@ describe("codex adapter", () => {
     expect(spawned).toEqual([realpathSync(link)]);
   });
 
-  it("a task session in Kith's sandbox runs the command as it is given", async () => {
+  it("a task session in Kith's agent home runs the program itself too (~/.codex is hidden)", async () => {
+    const { spawned, link } = await spawnedThroughLink((dataDir) =>
+      join(dataDir, "agent-homes", "default", "codex"),
+    );
+    expect(spawned).toEqual([realpathSync(link)]);
+  });
+
+  it("a task session in your own Codex folder runs the command as it is given", async () => {
     const { spawned, link } = await spawnedThroughLink(() => join(tmpdir(), "codex-home"));
     expect(spawned).toEqual([link]);
   });

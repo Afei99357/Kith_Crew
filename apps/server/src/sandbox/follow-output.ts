@@ -17,6 +17,8 @@ import {
   statSync,
 } from "node:fs";
 
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 /** Copied per look and file; a file further behind than BEHIND is cut to its end. */
 const PER_LOOK = 64 * 1024;
 const BEHIND = 256 * 1024;
@@ -32,6 +34,8 @@ interface Followed {
   binary: boolean;
   /** After a cut: drop the rest of the line the cut landed in. */
   dropLine: boolean;
+  /** Why the last copy failed, already said in the log ("" when it worked). */
+  failed: string;
 }
 
 interface Target {
@@ -157,6 +161,7 @@ export function followOutput(options: {
           held: NONE,
           binary: false,
           dropLine: false,
+          failed: "",
         });
         options.note(`the job writes its output to ${target.path}; shown here`);
       } catch {
@@ -209,17 +214,26 @@ export function followOutput(options: {
     } while (last && file.pos < size);
   };
 
+  // A failure is looked at again next time, and said in the log once, not at every look.
+  let findFailed = "";
   const run = (last: boolean) => {
-    try {
-      if (!last) find();
-    } catch {
-      // looked at again next time
-    }
+    if (!last)
+      try {
+        find();
+        findFailed = "";
+      } catch (error) {
+        const why = reason(error);
+        if (why !== findFailed) options.note(`could not look for the job's output files: ${why}`);
+        findFailed = why;
+      }
     for (const file of followed.values())
       try {
         copy(file, last);
-      } catch {
-        // looked at again next time
+        file.failed = "";
+      } catch (error) {
+        const why = reason(error);
+        if (why !== file.failed) options.note(`could not copy the output of ${file.path}: ${why}`);
+        file.failed = why;
       }
   };
 

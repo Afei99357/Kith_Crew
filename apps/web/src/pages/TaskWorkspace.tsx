@@ -515,7 +515,7 @@ export function TaskWorkspace({
   // An in-place task is done when its changes are kept; there was no merge.
 
   const answeredInChat = Boolean(
-    lead?.workflow?.documentAnswered && task.status === "done" && !task.archivedAt,
+    lead?.workflow?.answeredInChat && task.status === "done" && !task.archivedAt,
   );
   const leadCanSend = Boolean(
     lead &&

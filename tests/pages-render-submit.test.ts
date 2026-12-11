@@ -4,7 +4,7 @@
  * renderer, or when Kith's own browser fails, the version is saved, the agent is told the rules
  * were not checked, and Kith logs it. A version held for a secret is not rendered again on Allow.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -245,19 +245,18 @@ describe("rules 6 to 8 for a task agent's page", () => {
     const ctx = await fixture({ pageRenderer: renderer });
     const dir = mkdtempSync(join(tmpdir(), "kith-task-pages-render-"));
     dirs.push(dir);
-    mkdirSync(join(dir, ".kith", "pages"), { recursive: true });
     const caller: TaskPageCaller = {
       taskId: ctx.taskId,
       projectId: ctx.project.id,
       stepId: null,
-      sessionDir: dir,
+      drafts: dir,
       runtime: "codex",
       model: "fake-model",
       reasoning: null,
     };
     const pages = taskPages(ctx.app);
 
-    writeFileSync(join(dir, ".kith", "pages", "wide.html"), SAMPLE_PAGE);
+    writeFileSync(join(dir, "wide.html"), SAMPLE_PAGE);
     const wide = await pages.submitTaskPage(caller, { name: "wide", whatChanged: "Wide" });
     expect(wide.ok).toBe(false);
     if (wide.ok) throw new Error("published");
@@ -266,7 +265,7 @@ describe("rules 6 to 8 for a task agent's page", () => {
 
     renderer.outcome = cleanOutcome();
     writeFileSync(
-      join(dir, ".kith", "pages", "held.html"),
+      join(dir, "held.html"),
       SAMPLE_PAGE.replace("Short note", `token ${TASK_SECRET}`),
     );
     for (let i = 0; i < 2; i += 1) {
@@ -282,7 +281,7 @@ describe("rules 6 to 8 for a task agent's page", () => {
     expect(renderer.requests).toHaveLength(before);
 
     // A clean, checked submit: the reply has no `checked` key.
-    writeFileSync(join(dir, ".kith", "pages", "clean.html"), SAMPLE_PAGE);
+    writeFileSync(join(dir, "clean.html"), SAMPLE_PAGE);
     const clean = await pages.submitTaskPage(caller, { name: "clean", whatChanged: "Clean" });
     expect(clean).toMatchObject({ ok: true, version: 1 });
     expect(clean).not.toHaveProperty("checked");

@@ -757,7 +757,6 @@ export const WorktreeSummarySchema = z.object({
   uncommitted: z.number().int(),
   totalBytes: z.number().int(),
 });
-export type WorktreeSummary = z.infer<typeof WorktreeSummarySchema>;
 
 export const ProjectWorktreesSchema = z.object({
   worktrees: z.array(WorktreeDetailSchema),
@@ -1353,40 +1352,6 @@ export class HarnessError extends Error {
   }
 }
 
-const TASK_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
-  draft: ["queued"],
-  queued: ["preparing", "cancelled"],
-  preparing: ["running", "failed", "cancelled", "interrupted"],
-  running: ["needs_attention", "awaiting_review", "interrupted", "failed", "cancelled", "stopped"],
-  needs_attention: ["running", "cancelled", "interrupted", "failed", "stopped"],
-  stopped: ["queued", "running", "cancelled", "failed", "interrupted"],
-  awaiting_review: ["queued", "done", "merge_conflict", "cancelled"],
-  done: [],
-  merge_conflict: ["awaiting_review", "done"],
-  interrupted: ["queued", "cancelled", "stopped"],
-  failed: ["queued", "cancelled"],
-  cancelled: ["queued"],
-};
-
-export function canTransition(from: TaskStatus, to: TaskStatus): boolean {
-  return TASK_TRANSITIONS[from]?.includes(to) ?? false;
-}
-
-export function assertTransition(from: TaskStatus, to: TaskStatus): void {
-  if (!canTransition(from, to)) {
-    throw new HarnessError(
-      "INVALID_STATE_TRANSITION",
-      `Invalid task transition: ${from} -> ${to}`,
-      false,
-      { from, to },
-    );
-  }
-}
-
-export function nextTaskStatuses(from: TaskStatus): readonly TaskStatus[] {
-  return TASK_TRANSITIONS[from] ?? [];
-}
-
 export const VerificationResultSchema = z.enum(["passed", "failed", "error", "skipped"]);
 export type VerificationResult = z.infer<typeof VerificationResultSchema>;
 
@@ -1410,7 +1375,6 @@ export const VerificationRunSchema = z.object({
 export type VerificationRun = z.infer<typeof VerificationRunSchema>;
 
 export const SkillScopeSchema = z.enum(["global", "project"]);
-export type SkillScope = z.infer<typeof SkillScopeSchema>;
 
 /** The roles a skill can be for. */
 export const SkillRoleSchema = z.enum(["lead", "worker", "helper"]);
@@ -1842,7 +1806,6 @@ export const TaskPageCommentsInputSchema = z
     requestId: z.string().min(1).max(128).optional(),
   })
   .refine((input) => input.parts.length > 0, "Send at least one comment on a part of the page.");
-export type TaskPageCommentsInput = z.infer<typeof TaskPageCommentsInputSchema>;
 
 /** What a task's user message carries when it holds comments on one of the task's pages. */
 export const TaskPageCommentsSchema = z.object({

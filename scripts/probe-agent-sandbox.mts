@@ -19,7 +19,8 @@
 // --websites ask|none|any (with --page): the page's websites mode (default none, the old
 // behaviour). In ask, every site the agent would be asked about is printed as the page's question
 // and answered Deny (this time only: nothing is saved).
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "../apps/server/src/config.js";
@@ -29,6 +30,7 @@ import {
   pageSandboxOptions,
   withModelServers,
 } from "../apps/server/src/pages/page-sandbox.js";
+import { sessionAgentHome } from "../apps/server/src/sandbox/agent-homes.js";
 import { providerHome } from "../apps/server/src/sandbox/provider-homes.js";
 import {
   type SandboxSessionOptions,
@@ -110,7 +112,7 @@ if (command)
   );
 
 const probeModel = modelOverride ?? PROBE_MODEL[runtime];
-const argv =
+const argv: string[] =
   command ??
   SAY_HI[runtime].map((word) =>
     modelOverride && word === PROBE_MODEL[runtime] ? modelOverride : word,
@@ -177,14 +179,34 @@ if (page) {
     },
     onDenied,
   };
-} else
+} else {
+  const taskFolder = path.join(cwd, "task");
+  mkdirSync(taskFolder, { recursive: true });
+  // A task session below Full access: its CLI runs in Kith's agent home (when the runtime has
+  // one), with your settings copied in and your login linked, as in Kith.
+  // The probe's model provider (OpenCode: a sign-in provider keeps your own folders).
+  const agentHome = sessionAgentHome(config, runtime, "workspace", null, "opencode-go");
+  if (agentHome)
+    console.log(
+      `agent home: ${agentHome.home.root} (your folder ${agentHome.real.root} is not writable but for the login)\n`,
+    );
+  // As the adapters do in Kith's own folders: the program itself, not a link into the hidden
+  // provider folder (Codex's installer links ~/.local/bin/codex into ~/.codex/packages).
+  if (agentHome && !command)
+    argv[0] = realpathSync(execFileSync("which", [argv[0]!], { encoding: "utf8" }).trim());
   options = {
     runtime,
-    worktree: cwd,
-    cwd,
+    // The task's folder beside Kith's data folder, never around it, as in Kith: on macOS a
+    // hidden folder inside an opened one is hidden again after every opening (srt), which would
+    // hide the agent home too.
+    worktree: taskFolder,
+    cwd: taskFolder,
     argv,
-    env,
-    providerHome: home,
+    env: { ...env, ...agentHome?.env },
+    providerHome: agentHome?.home ?? home,
+    ...(agentHome
+      ? { ownedHome: true, writablePaths: agentHome.credentialFiles, hiddenPaths: [config.dataDir] }
+      : {}),
     allowedDomains: [],
     deniedDomains: [],
     // Every site the agent wants beyond its own list is allowed here, and printed.
@@ -194,6 +216,7 @@ if (page) {
     },
     onDenied,
   };
+}
 const session = await startSandboxed(options);
 // Some CLIs read stdin for more prompt text until it ends: end it.
 session.stdin.end();
@@ -213,7 +236,8 @@ if (page) {
   );
   console.log(`\npage home after the run:\n  ${left.sort().join("\n  ")}`);
 }
-// The page home holds a copy of a login (OpenCode): it does not outlive the probe.
-if (page) rmSync(cwd, { recursive: true, force: true });
+// The page home holds a copy of a login (OpenCode), an agent home copies of your settings: they
+// do not outlive the probe.
+rmSync(cwd, { recursive: true, force: true });
 console.log(`\n${command ? "The command" : runtime} exited with ${code}.`);
 process.exit(0);

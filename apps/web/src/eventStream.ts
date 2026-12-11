@@ -49,16 +49,18 @@ export function connectEvents(options: {
       }
     };
     current.onmessage = (message) => {
+      let event: EventEnvelope;
       try {
-        const event = JSON.parse(message.data) as EventEnvelope;
-        if (event.id > since) {
-          since = event.id;
-          options.onStatus(true, since);
-        }
-        options.onEvent(event);
+        event = JSON.parse(message.data) as EventEnvelope;
       } catch {
-        /* ignore malformed events */
+        return; // not an event: ignored
       }
+      if (event.id > since) {
+        since = event.id;
+        options.onStatus(true, since);
+      }
+      // A handler that throws is a bug in a screen: it reaches the console, not a silent catch.
+      options.onEvent(event);
     };
     current.addEventListener("warning", () => options.onGap("warning"));
   };

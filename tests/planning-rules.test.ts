@@ -52,7 +52,7 @@ describe("planning rules about Kith pages", () => {
 });
 
 const PAGES_RULE =
-  "Pages: the agent doing a step can make a Kith page (a self-contained HTML report, table, plan or chart, shown in the task's Pages tab and Chat) by calling page_instructions. When the user asks for a page, report or chart to look at, plan the step that makes it to make a Kith page and say so in its details, not a Markdown or HTML file in the repository unless the user asks for a file. A step that revises a page the task made gives its pageId in its details.";
+  'Pages: the agent doing a step can make a Kith page (a self-contained HTML report, table, plan or chart, shown in the task\'s Pages tab and Chat) by sending {"kind":"page_instructions"}. When the user asks for a page, report or chart to look at, plan the step that makes it to make a Kith page and say so in its details, not a Markdown or HTML file in the repository unless the user asks for a file. A step that revises a page the task made gives its pageId in its details.';
 
 const PAGE_RULE =
   "This task started from a page. The request is the form fields plus the page text given; where they differ, the form wins. Plan only from the parts of the page that were included; left-out parts are named in the request. Each open question from the page has an id ([pq1]). Your first plan asks it (a question with pageQuestion: its id) or settles it (settled, with because quoting the user's own words in the task form, not the page). Don't decide it yourself. A step that comes from one page section may name it in `pageSection`.";

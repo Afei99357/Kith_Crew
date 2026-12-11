@@ -446,7 +446,6 @@ export const AgentSwitchSchema = z.object({
   /** Whether the first agent had started on the step (false: its login was used up before). */
   started: z.boolean().default(true),
 });
-export type AgentSwitch = z.infer<typeof AgentSwitchSchema>;
 /** Why Kith could not hand a used-up step to an agent. */
 export const FallbackRefusalSchema = z.enum([
   "login used up",
@@ -469,7 +468,6 @@ export const FallbackExhaustedSchema = z.object({
   ),
   answered: z.boolean(),
 });
-export type FallbackExhausted = z.infer<typeof FallbackExhaustedSchema>;
 
 export const LeadAssignmentSchema = z.object({
   input: AssignmentInputSchema,

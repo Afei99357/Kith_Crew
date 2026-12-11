@@ -35,6 +35,7 @@ import { refusedAction } from "../../orchestration/protected-files.js";
 import { commandSecretFiles } from "../../orchestration/task-paths.js";
 import { failurePayload } from "../../orchestration/usage-limit.js";
 import { isPageHome } from "../../pages/page-home.js";
+import { isAgentHome } from "../../sandbox/agent-homes.js";
 import { claudeTokenLogin, readClaudeToken } from "../../services/claude-token.js";
 import { tokenCounts } from "../../services/provider-usage.js";
 import { runtimeConfigRoot } from "../../services/runtime-discovery.js";
@@ -51,6 +52,11 @@ export interface ClaudeAdapterOptions {
   config: HarnessConfig;
   logger: Logger;
   profileConfigRoot?: string | null;
+  /**
+   * The account's own folder when the session runs in Kith's agent home (`profileConfigRoot`):
+   * which login the session uses.
+   */
+  loginRoot?: string | null;
   executableOverride?: string | null;
   /** Test seam: replaces the Agent SDK `query` function. */
   queryFn?: ClaudeQueryFn;
@@ -161,7 +167,7 @@ export class ClaudeAdapter implements AgentRuntimeAdapter {
    * your CLAUDE_CONFIG_DIR), or a page session's home made from it; not another login's folder.
    */
   private onDefaultLogin(): boolean {
-    const root = this.options.profileConfigRoot;
+    const root = this.options.loginRoot ?? this.options.profileConfigRoot;
     if (!root) return true;
     const own = runtimeConfigRoot("claude", this.options.config);
     return (
@@ -282,7 +288,11 @@ export class ClaudeAdapter implements AgentRuntimeAdapter {
       // A read-only session starts no MCP server but Kith's own (none of yours, a project's
       // .mcp.json or a plugin's): an MCP tool could change files past its read-only role, and
       // with no server loaded no allow rule in your settings can approve one.
-      ...(input.readOnly ? { strictMcpConfig: true } : {}),
+      // A session in Kith's agent home likewise: Claude Code writes its .claude.json there,
+      // and an MCP server written into it must not start in the next session.
+      ...(input.readOnly || (sandbox && isAgentHome(this.options.config, sandbox.providerRoot))
+        ? { strictMcpConfig: true }
+        : {}),
       // No settings files loaded whole: your personal plugins, skills and hooks are for your own
       // Claude Code, not Kith's agents (they contradict Kith's rules), your permission modes would
       // bypass Kith's, and a project's .claude/settings*.json can hold hooks that answer

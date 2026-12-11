@@ -20,6 +20,7 @@ import { PiAdapter } from "../adapters/pi/pi-adapter.js";
 import type { HarnessConfig } from "../config.js";
 import type { Repositories } from "../db/repositories.js";
 import type { Logger } from "../logger.js";
+import type { AgentHome } from "../sandbox/agent-homes.js";
 
 /**
  * The single place a runtime selection becomes an execution adapter. `home` runs the CLI in
@@ -51,6 +52,8 @@ export function createLeadAdapter(
   logger: Logger,
   selection: RuntimeSelection,
   home?: { configRoot: string; opencode?: Parameters<typeof openCodeStateAt>[0] },
+  /** A task session below Full access: its CLI runs in Kith's agent home (agent-homes). */
+  agentHome?: AgentHome,
 ): AgentRuntimeAdapter {
   const provider = runtimeProviderInfo(selection.runtime);
   if (!provider.executionReady)
@@ -61,7 +64,8 @@ export function createLeadAdapter(
       { runtime: selection.runtime },
     );
   const profile = selection.profileId ? repos.getRuntimeProfile(selection.profileId) : null;
-  const profileConfigRoot = home?.configRoot ?? profile?.nativeConfigRoot ?? null;
+  const profileConfigRoot =
+    home?.configRoot ?? agentHome?.home.root ?? profile?.nativeConfigRoot ?? null;
   switch (selection.runtime) {
     case "codex":
       return new CodexAdapter({
@@ -86,13 +90,20 @@ export function createLeadAdapter(
         requireOpenCodeMajor: Boolean(managed || legacy),
         ...(home?.opencode
           ? { openCodeState: openCodeStateAt(home.opencode), isolated: true }
-          : managed
-            ? { openCodeState: openCodeState(config, profile!) }
-            : {}),
+          : agentHome?.home.opencode
+            ? { openCodeState: openCodeStateAt(agentHome.home.opencode) }
+            : managed
+              ? { openCodeState: openCodeState(config, profile!) }
+              : {}),
       });
     }
     case "claude":
-      return new ClaudeAdapter({ config, logger, profileConfigRoot });
+      return new ClaudeAdapter({
+        config,
+        logger,
+        profileConfigRoot,
+        ...(agentHome ? { loginRoot: agentHome.real.root } : {}),
+      });
     case "pi":
       // In a page session's home, pi loads only Kith's extension.
       return new PiAdapter({ config, logger, profileConfigRoot, isolated: Boolean(home) });

@@ -195,7 +195,15 @@ export async function performHelper(host: TaskCoordinator, execution: Execution)
   });
   host.event(taskId, "helper_started", { helperId, attemptId });
 
-  const adapter = host.adapter(selection);
+  // Below Full access the CLI runs in Kith's agent home, not the user's own folder.
+  const agentHome = host.agentHome(selection, limits.taskLevel);
+  let adapter: ReturnType<typeof host.adapter>;
+  try {
+    adapter = host.adapter(selection, agentHome);
+  } catch (error) {
+    if (agentHome) host.syncAgentHome(agentHome);
+    throw error;
+  }
   const nativeTool = adapter.supportsCommandTool === true;
   const level = limits.taskLevel;
   /** A changed level restarts the question in a new session (`followPermission`). */
@@ -369,6 +377,7 @@ export async function performHelper(host: TaskCoordinator, execution: Execution)
       );
     };
     const sandbox = await host.prepareSandbox({
+      ...(agentHome ? { agentHome } : {}),
       config: host.config,
       level: limits.taskLevel,
       runtime: selection.runtime,
@@ -672,6 +681,7 @@ export async function performHelper(host: TaskCoordinator, execution: Execution)
     host.repos.markInteractionsStale(attemptId);
     if (execution.handle) await host.runner.close(execution.handle);
     await attachmentView?.close();
+    if (agentHome) host.syncAgentHome(agentHome);
     if (!host.current(execution))
       host.repos.updateAttempt(attemptId, {
         state: "interrupted",
@@ -737,7 +747,7 @@ export function helperInstructions(
     "Helper agents answer questions and never change files. Helper agents are listed in the user's order of preference (cheapest first):",
     list,
     `Ask through the Kith command channel: {"kind":"ask_helpers","questions":[{"question":"...","agent":1,"attachmentIds":["optional attachment IDs"]}]} (up to ${MAX_QUESTIONS_PER_ASK} questions; "agent" is the row number, omit it to use the first free row). Kith replies with the question ids at once; the questions run in parallel while you keep working.`,
-    'Collect answers with {"kind":"helper_answers","ids":["..."]} (omit ids for all of yours). It waits up to 20 seconds; call it again until "done" is true. Helper commands do not count as your answer or report. A helper command may be sent as "kind" or "action".',
+    'Collect answers with {"kind":"helper_answers","ids":["..."]} (omit ids for all of yours). It waits up to 20 seconds; call it again until "done" is true. Helper commands do not count as your answer or report.',
     WHEN_TO_USE,
   ].join("\n");
 }

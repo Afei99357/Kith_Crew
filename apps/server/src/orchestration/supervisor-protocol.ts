@@ -18,6 +18,7 @@ import type { Execution, TaskCoordinator } from "./coordinator.js";
 import { helperInstructions, knownAnswers, workerHelper } from "./helpers.js";
 import { describeLeadAnswer } from "./lead-answer-schema.js";
 import {
+  canAnswerInChat,
   type LeadTurn,
   leadTurnLabel,
   openRequests,
@@ -103,9 +104,15 @@ export function supervisorPrompt(host: TaskCoordinator, taskId: string, turn?: L
       }))
     : [];
   const label = turn ? leadTurnLabel(turn) : stageLabel(stage);
-  const question = handlingMessages
+  const stageAsk = handlingMessages
     ? "Decide what to do with the user messages below."
     : stageQuestion(stage, state, run.policy);
+  // A request that only asks is answered in Chat (`canAnswerInChat`): said first, when it can be.
+  const question =
+    turn?.actions.includes("reply") &&
+    canAnswerInChat(stage, state, parseCriteria(task.acceptanceCriteria).length > 0)
+      ? `${ANSWER_IN_CHAT} ${stageAsk}`
+      : stageAsk;
   const outstanding = state.workers.filter(
     (worker) => worker.dispatchState !== "cancelled" && worker.integrationState !== "verified",
   );
@@ -216,7 +223,7 @@ export function supervisorPrompt(host: TaskCoordinator, taskId: string, turn?: L
   // to a page must name its pageId (or a duplicate page is made). Titles are agent text: JSON.
   const pagesMade = host.taskPagesMade(taskId);
   const pagesMadeNote = pagesMade.length
-    ? `Pages this task made (title as JSON, pageId, latest version): ${JSON.stringify(pagesMade)}\nA step that changes one of these pages gives its pageId in its details; its agent submits with that pageId.\n`
+    ? `Pages this task made (title as JSON, pageId, latest version, and that version's file as Kith saved it: read it to review the page): ${JSON.stringify(pagesMade)}\nA step that changes one of these pages gives its pageId in its details; its agent submits with that pageId.\n`
     : "";
   // The fields of one plan step; what makes a good step is in the planning rules.
   const pageLinked = host.pageLinked(taskId);
@@ -533,12 +540,14 @@ export async function applyDecision(
       return;
     }
     if (decision.action === "reply") {
+      // The task's own answer: a reply while planning, before any plan, in a task without
+      // criteria, that promises no work and asks nothing back (however the turn started).
       const directAnswer =
-        stage.kind === "plan" &&
         turn.actions.includes("reply") &&
-        !state.plan.length &&
-        !state.completion &&
-        host.attachments.list(taskId).length > 0;
+        canAnswerInChat(stage, state, parseCriteria(task.acceptanceCriteria).length > 0) &&
+        !(decision.messageOutcomes ?? []).some(
+          ({ kind }) => kind === "scheduled" || kind === "clarification",
+        );
       if (
         !directAnswer &&
         !host.workflows.leadInbox.list(taskId, { status: ["reading"], ids: turn.messageIds }).length
@@ -548,7 +557,7 @@ export async function applyDecision(
       state.noProgress = 0;
       deliver("reply");
       if (directAnswer && !host.workflows.leadInbox.queued(taskId).length) {
-        state.documentAnswered = true;
+        state.answeredInChat = true;
         // The task ends here: its questions still waiting are closed (this state is saved last).
         closeQuestions(state, new Date().toISOString());
         const current = host.repos.getTask(taskId)!;
@@ -697,7 +706,7 @@ export async function applyDecision(
       // Checked against the plan this decision made; asking the user counts as progress.
       recordQuestions(state, decision, new Date().toISOString());
       if (decision.questions?.length) progress = true;
-      if (plan.length) delete state.documentAnswered;
+      if (plan.length) delete state.answeredInChat;
       if (material && state.completion) {
         state.completion = null;
         state.criteria = [];
@@ -1020,6 +1029,10 @@ export async function applyDecision(
     host.workflows.dequeue(taskId);
   } else if (decision.action !== "reply") host.taskStatus(taskId, "running", null);
 }
+
+/** Said first in the turn's question when the lead's reply can be the task's answer. */
+const ANSWER_IN_CHAT =
+  "If the request only asks for information (what is in the project, how something works, why something happens) and asks for no change, inspect what you need and answer it with reply: the complete answer in message. Kith then ends the task as answered; the user can write again to ask for more. Do not plan work, and do not make a page or a file, for a request that asks for none.";
 
 /**
  * The task's work goes to review, unless it changed protected files the user has not approved:

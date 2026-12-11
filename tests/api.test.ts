@@ -8,20 +8,6 @@ import { FakeAdapter, fakeInstallation } from "./fixtures/fake-adapter.js";
 
 const dirs: string[] = [];
 
-async function _waitFor<T>(
-  fn: () => Promise<T>,
-  predicate: (value: T) => boolean,
-  timeoutMs = 8000,
-): Promise<T> {
-  const start = Date.now();
-  for (;;) {
-    const value = await fn();
-    if (predicate(value)) return value;
-    if (Date.now() - start > timeoutMs) throw new Error("Timed out waiting for condition");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
 async function setup(options: ConstructorParameters<typeof FakeAdapter>[0] = {}) {
   FakeAdapter.reset();
   const dir = mkdtempSync(join(tmpdir(), "kith-api-"));

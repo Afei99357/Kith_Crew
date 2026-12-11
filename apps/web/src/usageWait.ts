@@ -1,4 +1,4 @@
-import { formatHoldTime, type UsageWait } from "@kith/contracts";
+import type { UsageWait } from "@kith/contracts";
 
 /** The waiting box's heading: who waits, on which login; "Still used up" after a bounced Resume. */
 export function usageWaitTitle(waits: UsageWait[]): string {
@@ -28,25 +28,6 @@ export function usageWaitLine(wait: UsageWait): string {
 export function usageWaitTried(wait: UsageWait): string | null {
   if (!wait.tried?.length) return null;
   return `Tried: ${wait.tried.map(({ agent, why }) => `${agent} (${why})`).join(" · ")}.`;
-}
-
-/** When it can go on, and what happened on the last Resume now. */
-export function usageWaitStatus(wait: UsageWait, now: Date = new Date()): string {
-  const reset = wait.until
-    ? `It resets at ${formatHoldTime(wait.until, now)}.`
-    : `${wait.provider} didn't say when it resets.`;
-  const checked = wait.checkedAt
-    ? `Checked at ${formatHoldTime(wait.checkedAt, now)}: ${wait.provider} says the login is still at its limit. `
-    : "";
-  const rest = wait.who === "worker" ? " Other steps keep running." : "";
-  return `${checked}${reset}${rest}`;
-}
-
-/** The hint beside Resume now. */
-export function usageWaitHint(wait: UsageWait, now: Date = new Date()): string {
-  return wait.until
-    ? `Use this if your ${wait.provider} quota is back before ${formatHoldTime(wait.until, now)}.`
-    : `Use this when your ${wait.provider} quota is back. You can also pause or cancel.`;
 }
 
 /** Chat's note on a message the lead has not read because its login is used up. */

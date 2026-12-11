@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   HarnessError,
@@ -14,6 +13,7 @@ import { newId } from "../db/repositories.js";
 import type { Logger } from "../logger.js";
 import { attachmentVision } from "../services/session-attachments.js";
 import { type SkillsService, TASK_PAGE_PREVIEWS } from "../services/skills-service.js";
+import { removeTaskFiles, sweepTaskFiles, taskPageSkillsDir } from "../services/task-files.js";
 import type { PageProblem } from "./page-check.js";
 import { pageInstructions } from "./page-instructions.js";
 import { drawLook, taskLookNote } from "./page-look.js";
@@ -29,33 +29,22 @@ import { readCandidate, uncheckedNote } from "./page-store.js";
 /**
  * Pages made by a task's agents (M4). A task page is an ordinary page row with `task_id` (and
  * the step of the session that made it) and no page session: the task's lead or worker writes
- * `.kith/pages/<name>.html` in its own folder, Kith reads it there on the host and publishes it
- * through the same checks, versions and secret handling page sessions use.
+ * `<name>.html` in its drafts folder (`taskPageDraftsDir`, in Kith's data folder, never in the
+ * task's working folder), Kith reads it there and publishes it through the same checks, versions
+ * and secret handling page sessions use.
  */
 
-/** Where a task agent writes its pages, relative to its working folder. Kept out of Git. */
-export const TASK_PAGES_DIR = join(".kith", "pages");
-/** Kith's copies of the page skills for every task, in its data folder. */
-export const TASK_PAGE_SKILLS_ROOT = "task-page-skills";
 /**
- * Kith's copies of the project's page skills (each a folder with its references) for one task:
- * in Kith's data folder, written only by Kith, brought up to date on each `page_instructions`.
- * The task's sessions read it (their sandbox opens it read-only). A cache: removed when the task
- * ends (`TASK_ENDED`) or is removed, and made again if an ended task runs again.
- */
-export function taskPageSkillsDir(dataDir: string, taskId: string): string {
-  return join(dataDir, TASK_PAGE_SKILLS_ROOT, taskId);
-}
-/**
- * The statuses in which a task's work has ended (its page skill copies go): done, cancelled,
- * failed. Cancelled and failed can be queued again; their next session makes the folder again.
+ * The statuses in which a task's work has ended (Kith's files for it go, `removeTaskFiles`):
+ * done, cancelled, failed. Cancelled and failed can be queued again; their next session makes
+ * the folders again.
  */
 export const TASK_ENDED: ReadonlySet<string> = new Set(["done", "cancelled", "failed"]);
-/** A page file's name in `.kith/pages/` (without `.html`). */
+/** A page file's name in the drafts folder (without `.html`). */
 export const TASK_PAGE_NAME = /^[a-z0-9-]{1,48}$/;
 /** The one line about pages in an ordinary task prompt. */
 export const TASK_PAGE_NOTE =
-  "You can make a page (a self-contained HTML report, plan or chart) for a result worth showing: call page_instructions first.";
+  'You can make a page (a self-contained HTML report, plan or chart) for a result worth showing: send {"kind":"page_instructions"} first.';
 
 const SubmitSchema = z.object({
   pageId: z.string().min(1).max(100).optional(),
@@ -75,10 +64,8 @@ export interface TaskPageCaller {
   projectId: string;
   /** The step of the calling session; null for the lead's planning turn. */
   stepId: string | null;
-  /** The folder the calling session runs in (its worktree). */
-  sessionDir: string;
-  /** The folder is the user's own project checkout (an in-place task). */
-  inPlace?: boolean;
+  /** The agent's drafts folder (`taskPageDraftsDir`): where it writes its page files. */
+  drafts: string;
   runtime: string;
   model: string;
   reasoning: string | null;
@@ -96,29 +83,9 @@ export type TaskPageReply =
     }
   | { ok: false; problems: PageProblem[] };
 
-/**
- * A page command sent through the task's command channel: `{"page_instructions":{}}`,
- * `{"preview_page":{"name":"…","section":"optional","pageId":"optional"}}` or
- * `{"submit_page":{"name":"…","whatChanged":"…","pageId":"optional"}}`; null for any other.
- */
-export function pageCommandInput(
-  input: unknown,
-):
-  | { kind: "instructions" }
-  | { kind: "submit"; input: unknown }
-  | { kind: "preview"; input: unknown }
-  | null {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const value = input as Record<string, unknown>;
-  if ("page_instructions" in value) return { kind: "instructions" };
-  if ("submit_page" in value) return { kind: "submit", input: value.submit_page };
-  if ("preview_page" in value) return { kind: "preview", input: value.preview_page };
-  return null;
-}
-
 /** The key of a page file's preview count: one per task, folder and file. */
 const previewKey = (caller: TaskPageCaller, name: string) =>
-  `${caller.taskId}\0${caller.sessionDir}\0${name}`;
+  `${caller.taskId}\0${caller.drafts}\0${name}`;
 
 /** A version refused for what looks like a secret, waiting for the user's answer. In memory. */
 interface Held {
@@ -217,17 +184,12 @@ export class TaskPages {
 
   /**
    * `page_instructions`: the page rules page sessions get, the project's page
-   * skills as text, the libraries, and how to submit. `.kith/` is kept out of Git first; the page
-   * skills are copied, with their references, into Kith's folder for the task
-   * (`taskPageSkillsDir`), which the task's sessions can read.
+   * skills as text, the libraries, and how to submit. The page skills are copied, with their
+   * references, into Kith's folder for the task (`taskPageSkillsDir`), which the task's sessions
+   * can read. `drafts`: the agent's drafts folder.
    */
-  async instructions(
-    task: { id: string; projectId: string },
-    sessionDir: string,
-    inPlace = false,
-  ): Promise<string> {
-    await this.keepOutOfGit(sessionDir, inPlace);
-    return this.pageInstructionsFor(task, sessionDir, this.copyPageSkills(task));
+  instructions(task: { id: string; projectId: string }, drafts: string): string {
+    return this.pageInstructionsFor(task, drafts, this.copyPageSkills(task));
   }
 
   /** Kith's folder of page skill copies for a task. */
@@ -248,51 +210,47 @@ export class TaskPages {
     }
   }
 
-  /** Removes the task's page skill copies, preview pictures and new pages' ids (it ended or was removed). */
-  removeSkillCopies(taskId: string): void {
+  /**
+   * The task ended or was removed: Kith's files for it (skill copies, page drafts, preview
+   * pictures) and its new pages' ids go.
+   */
+  removeTaskFiles(taskId: string): void {
     this.forgetPreviews(`${taskId}\0`);
     // Its new pages' ids too: it submits no more.
     for (const key of this.provisional.keys())
       if (key.startsWith(`${taskId}\0`)) this.provisional.delete(key);
     try {
-      rmSync(this.skillCopiesDir(taskId), { recursive: true, force: true });
+      removeTaskFiles(this.pages.config.dataDir, taskId);
     } catch {
       // tried again by the sweep at the next start
     }
   }
 
   /**
-   * At start: removes the copies of every task `keep` turns down (one that ended or no longer
-   * exists), including copies a session made again after its task ended.
+   * At start: removes the files of every task `keep` turns down (one that ended or no longer
+   * exists), including files a session made again after its task ended.
    */
-  sweepSkillCopies(keep: (taskId: string) => boolean): void {
-    const root = join(this.pages.config.dataDir, TASK_PAGE_SKILLS_ROOT);
-    let names: string[];
-    try {
-      names = readdirSync(root);
-    } catch {
-      return;
-    }
-    for (const name of names) if (!keep(name)) this.removeSkillCopies(name);
+  sweepTaskFiles(keep: (taskId: string) => boolean): void {
+    sweepTaskFiles(this.pages.config.dataDir, keep);
   }
 
   /**
-   * The page instructions for an agent of this task working in `sessionDir`. `folders`: where
+   * The page instructions for an agent of this task writing in `drafts`. `folders`: where
    * each page skill was copied (null: the copy failed), named only for a skill with references;
    * without it, the skills' text only.
    */
   pageInstructionsFor(
     task: { id?: string; projectId: string },
-    sessionDir: string,
+    drafts: string,
     folders?: Map<string, string | null>,
   ): string {
     return pageInstructions({
       agent: {
         kind: "task",
-        folder: join(sessionDir, TASK_PAGES_DIR),
+        folder: drafts,
         // Drawn for the task and the pages made so far: asked again, the same unless one was made.
         look: taskLookNote(
-          drawLook(`${task.id ?? task.projectId}:${sessionDir}`, this.pages.recentAccentHues(null)),
+          drawLook(`${task.id ?? task.projectId}:${drafts}`, this.pages.recentAccentHues(null)),
         ),
       },
       libraries: this.pages.libraries.offered(),
@@ -307,22 +265,15 @@ export class TaskPages {
   }
 
   /**
-   * `submit_page`: reads `.kith/pages/<name>.html` in the caller's folder on the host (no link
+   * `submit_page`: reads `<name>.html` in the caller's drafts folder on the host (no link
    * on the way or at the end, a regular file with one link, at most 10 MB) and publishes it as a
    * new page of the task, or as the next version of the task's page `pageId`.
    */
   async submitTaskPage(caller: TaskPageCaller, input: unknown): Promise<TaskPageReply> {
-    // First, so a file written for a refused submit is not picked up by `git add -A` either.
-    try {
-      await this.keepOutOfGit(caller.sessionDir, caller.inPlace ?? false);
-    } catch (error) {
-      // A `.kith` (or its `.gitignore`) that is a link: refused, nothing written through it.
-      return refuse(error instanceof Error ? error.message : String(error));
-    }
     const parsed = SubmitSchema.safeParse(input);
     if (!parsed.success)
       return refuse(
-        'Pass {"name": "<the file name in .kith/pages, without .html>", "whatChanged": "one line, 1 to 200 characters", "pageId": "<only for a new version of your page>"}.',
+        'Pass {"name": "<the file name in your drafts folder, without .html>", "whatChanged": "one line, 1 to 200 characters", "pageId": "<only for a new version of your page>"}.',
       );
     const { pageId, name, whatChanged } = parsed.data;
     // Checked once, here: a submit already rendering when the task ends is still saved.
@@ -331,7 +282,7 @@ export class TaskPages {
       return refuse(state === "gone" ? TASK_GONE_MESSAGE : TASK_ENDED_MESSAGE);
     const read = await this.readPageFile(caller, name, pageId);
     if ("refused" in read) return read.refused;
-    const key = `${caller.taskId}\0${pageId ?? `new\0${caller.sessionDir}\0${name}`}`;
+    const key = `${caller.taskId}\0${pageId ?? `new\0${caller.drafts}\0${name}`}`;
     let target = pageId;
     if (target === undefined) {
       // A saved page's id is kept for a while, unless the page was deleted meanwhile.
@@ -406,7 +357,7 @@ export class TaskPages {
   }
 
   /**
-   * `preview_page`: renders `.kith/pages/<name>.html` (read as `submit_page` reads it) and answers
+   * `preview_page`: renders `<name>.html` in the drafts folder (read as `submit_page` reads it) and answers
    * what Kith measured; no page or version is made. A Claude or Codex agent whose model reads
    * images gets the paths of two pictures, written in the task's read-only folder of page skill
    * copies. At most `PREVIEWS_PER_TURN` previews of a file in a session, until it is submitted.
@@ -415,15 +366,10 @@ export class TaskPages {
     caller: TaskPageCaller,
     input: unknown,
   ): Promise<PreviewReply | TaskPageReply> {
-    try {
-      await this.keepOutOfGit(caller.sessionDir, caller.inPlace ?? false);
-    } catch (error) {
-      return refuse(error instanceof Error ? error.message : String(error));
-    }
     const parsed = PreviewSchema.safeParse(input);
     if (!parsed.success)
       return refuse(
-        'Pass {"name": "<the file name in .kith/pages, without .html>", "section": "<optional: a section id to start the pictures at>", "pageId": "<optional: your page\'s id>"}.',
+        'Pass {"name": "<the file name in your drafts folder, without .html>", "section": "<optional: a section id to start the pictures at>", "pageId": "<optional: your page\'s id>"}.',
       );
     const { name, pageId, section } = parsed.data;
     const read = await this.readPageFile(caller, name, pageId);
@@ -444,7 +390,7 @@ export class TaskPages {
               from: section ?? null,
               dir: join(this.skillCopiesDir(caller.taskId), TASK_PAGE_PREVIEWS),
               // The folder and file in the name; each call its own pictures.
-              prefix: `${createHash("sha256").update(caller.sessionDir).digest("hex").slice(0, 8)}-${name}-${randomBytes(4).toString("hex")}-`,
+              prefix: `${createHash("sha256").update(caller.drafts).digest("hex").slice(0, 8)}-${name}-${randomBytes(4).toString("hex")}-`,
             },
           }
         : {}),
@@ -460,11 +406,11 @@ export class TaskPages {
   }
 
   /**
-   * A new session of the task in `sessionDir`: its page files' preview counts start again (the
-   * limit is per turn). A successful submit also starts its file's count again.
+   * A new session of the agent writing in `drafts`: its page files' preview counts start again
+   * (the limit is per turn). A successful submit also starts its file's count again.
    */
-  resetPreviews(taskId: string, sessionDir: string): void {
-    this.forgetPreviews(`${taskId}\0${sessionDir}\0`);
+  resetPreviews(taskId: string, drafts: string): void {
+    this.forgetPreviews(`${taskId}\0${drafts}\0`);
   }
 
   /** Drops the preview counts whose key starts with `prefix`. */
@@ -484,7 +430,7 @@ export class TaskPages {
   }
 
   /**
-   * Reads `.kith/pages/<name>.html` in the caller's folder on the host (no link on the way or at
+   * Reads `<name>.html` in the caller's drafts folder on the host (no link on the way or at
    * the end, a regular file with one link, at most 10 MB), after checking the name and that
    * `pageId`, when given, is the task's page.
    */
@@ -496,7 +442,7 @@ export class TaskPages {
     if (!TASK_PAGE_NAME.test(name))
       return {
         refused: refuse(
-          "The name is the page file's name in .kith/pages without .html: 1 to 48 lowercase letters, digits and hyphens.",
+          "The name is the page file's name in your drafts folder without .html: 1 to 48 lowercase letters, digits and hyphens.",
         ),
       };
     if (pageId !== undefined) {
@@ -504,11 +450,9 @@ export class TaskPages {
       if (!page || page.taskId !== caller.taskId)
         return { refused: refuse(`Page ${pageId} is not this task's page.`) };
     }
-    return readCandidate(
-      caller.sessionDir,
-      join(caller.sessionDir, TASK_PAGES_DIR, `${name}.html`),
-      { realParents: true },
-    );
+    return readCandidate(caller.drafts, join(caller.drafts, `${name}.html`), {
+      realParents: true,
+    });
   }
 
   /** The task's pages waiting for the user's answer about a secret, as "needs you" items. */
@@ -600,32 +544,6 @@ export class TaskPages {
     return result.ok
       ? { ok: true, pageId, version: result.version }
       : { ok: false, problems: result.problems };
-  }
-
-  /**
-   * Keeps `.kith/` in the folder out of Git: run when a task session's folder is prepared, and
-   * again on each page command. In Kith's worktrees a `.gitignore` of `*` inside `.kith/`; in the
-   * user's own checkout (an in-place task) a line in the repository's exclude file. Git config is
-   * never changed.
-   */
-  async keepOutOfGit(sessionDir: string, inPlace = false): Promise<void> {
-    await this.skills.excludeFromWorktree(sessionDir, ".kith", { inPlace });
-  }
-
-  /**
-   * `keepOutOfGit` when a session's folder is prepared. A `.kith` Kith will not write through (a
-   * link, say one a merge brought in) is logged and left as it is, so the session still starts;
-   * `submit_page` refuses until it is a real folder again.
-   */
-  async keepOutOfGitAtStart(sessionDir: string, inPlace = false): Promise<void> {
-    try {
-      await this.keepOutOfGit(sessionDir, inPlace);
-    } catch (error) {
-      this.logger?.warn("Could not keep .kith out of Git; the session starts without it", {
-        sessionDir,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
   }
 
   private createRow(pageId: string, caller: TaskPageCaller, summary: PageSummary): void {

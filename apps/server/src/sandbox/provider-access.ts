@@ -36,8 +36,9 @@ export interface ProviderAccess {
   writablePaths: string[];
   /**
    * Behaviour-changing paths inside the writable state (settings, hooks, instructions, skills,
-   * plugins); kept read-only. Only the ones that exist are protected: these are the user's real
-   * folders and Kith never creates anything in them (see sandbox-manager buildConfig).
+   * plugins); kept read-only. In Kith's agent homes (agent-homes) every one exists and is
+   * protected; in the user's real folders only the ones that exist, as Kith never creates anything
+   * there (see sandbox-manager buildConfig).
    */
   readOnlyPaths: string[];
   /** Environment added to the CLI's. Never one that moves the CLI to another folder. */
@@ -185,6 +186,8 @@ export function providerAccess(runtime: RuntimeName | null, home: ProviderHome):
         readOnlyPaths: [
           cfg("opencode.json"),
           cfg("opencode.jsonc"),
+          // Its older settings file, still loaded.
+          cfg("config.json"),
           cfg("AGENTS.md"),
           ...["agent", "agents", "command", "commands", "mode", "modes", "plugin", "plugins"].map(
             (name) => cfg(name),
@@ -212,7 +215,7 @@ export function providerAccess(runtime: RuntimeName | null, home: ProviderHome):
         // Everything pi's docs list as loaded from its folder (docs/configuration.md there):
         // settings, MCP servers (commands it starts), custom models, instructions and system
         // prompts, keybindings and add-ons. Its downloaded tools (bin/) and add-on cache
-        // (tmp/extensions/) are written by pi itself, so they stay writable (Kith_Harness-25q).
+        // (tmp/extensions/) are written by pi itself, so they stay writable.
         readOnlyPaths: [
           at("settings.json"),
           at("mcp.json"),

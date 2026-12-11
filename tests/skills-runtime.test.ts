@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 describe.skipIf(!enabled)("Skills V1 real runtime provisioning", () => {
-  it("Codex and OpenCode natively discover a provisioned Kith skill", async () => {
+  it("Codex and OpenCode find none of Kith's skill copies in the task's folder", async () => {
     const dir = mkdtempSync(join(tmpdir(), "kith-skills-real-"));
     dirs.push(dir);
     const config = loadConfig({ dataDir: join(dir, "data"), port: 0 });
@@ -93,10 +93,12 @@ describe.skipIf(!enabled)("Skills V1 real runtime provisioning", () => {
     });
     const worktree = await worktrees.createForTask(imported.project, task);
     skills.snapshotTask(task.id, imported.project.id, [skill.id]);
-    await skills.provisionTask(task.id, worktree.path, "worker");
+    // Kith's copies are in its data folder; the agent learns them from its prompt.
+    const copies = skills.provisionTask(task.id, "worker");
+    expect(copies.manifest).toContain(marker);
 
-    const status = await git.run(worktree.path, ["status", "--porcelain"]);
-    expect(status.stdout).not.toContain(".agents");
+    const status = await git.run(worktree.path, ["status", "--porcelain", "--ignored"]);
+    expect(status.stdout.trim()).toBe("");
     const mainStatus = await git.run(imported.project.canonicalPath, ["status", "--porcelain"]);
     expect(mainStatus.stdout.trim()).toBe("");
 
@@ -119,7 +121,7 @@ describe.skipIf(!enabled)("Skills V1 real runtime provisioning", () => {
       const names = listing.data.flatMap((entry) =>
         entry.skills.map((entrySkill) => entrySkill.name),
       );
-      expect(names).toContain(marker);
+      expect(names).not.toContain(marker);
       expect(names).not.toContain(unselected.name);
     } finally {
       await client.stop();
@@ -150,7 +152,7 @@ describe.skipIf(!enabled)("Skills V1 real runtime provisioning", () => {
       const response = await fetch(`${url}/skill?directory=${encodeURIComponent(worktree.path)}`);
       const payload = (await response.json()) as Array<{ name: string }>;
       const names = payload.map((entry) => entry.name);
-      expect(names).toContain(marker);
+      expect(names).not.toContain(marker);
       expect(names).not.toContain(unselected.name);
     } finally {
       try {

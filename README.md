@@ -188,6 +188,11 @@ unsafe action. The lead's judgements are recorded and shown to you.
 If the request is already satisfied, the lead says so. Kith runs the configured checks and shows
 the evidence in **Review**, where you can **Close with no changes** or ask for more work.
 
+If the request only asks for information (what is in the project, how something works) and you
+gave no acceptance criteria, the lead answers it in Chat on its first turn and the task is done
+("Answered in Chat."): no plan, no worker, no review. Write again in the same Chat to ask for
+more or for a change; the task reopens.
+
 When something needs you (a permission, a new website, a stopped step, a plan to approve),
 the task shows it under **Needs you** with the answer buttons:
 
@@ -396,6 +401,9 @@ in How it runs.
   `kith-prove-it` for both, `kith-research` for helpers, and `kith-pages`, a design guide for
   pages.
 - To change a built-in skill, **Duplicate** it, edit the copy and untick the original.
+- A task's agents read Kith's copies of its skills in Kith's data folder; Kith never adds skill
+  copies, page drafts or other files of its own to your project folder. A project's own
+  `.agents/skills/` is part of the project, as before.
 
 ### Integrations
 
@@ -490,9 +498,14 @@ again**.
 
 ## Supported agents
 
-Kith drives the agent CLIs installed on your machine and uses **your own logins**: the same
-folders the CLI uses when you run it yourself (`~/.codex`, `~/.claude`, …). It never copies or
-stores credentials.
+Kith drives the agent CLIs installed on your machine and uses **your own logins**: the ones the
+CLI uses when you run it yourself (`~/.codex`, `~/.claude`, …). At Full access a task's CLI runs
+in those folders. Below Full access Codex, Claude Code, OpenCode and pi run in a folder of
+Kith's instead, with a read-only copy of your settings and add-ons and your login (linked, or
+copied for pi and OpenCode's API keys): a task can't change your agents' settings, and its
+sessions show in Kith, not in your CLI's own history. An OpenCode task on a model you signed in
+to, or with no model chosen and none set in your OpenCode settings, still runs in your own
+OpenCode folders. See [SECURITY.md](https://github.com/Afei99357/Kith_Crew/blob/main/SECURITY.md).
 
 | Agent | Status | Sign in with | Runs in Kith's sandbox |
 | --- | --- | --- | --- |
@@ -655,11 +668,15 @@ machine.
 ```text
 ~/.local/share/kith-crew/        (or --data-dir / KITH_DATA_DIR)
 ├── kith-crew.sqlite   projects, tasks, pages, history and settings (secrets encrypted)
+├── agent-homes/       the agents' own folders for tasks below Full access
 ├── logs/
 ├── pages/             one folder per page: its versions, attachments and the agent's work folder
 ├── page-homes/        each page session's own provider home
 ├── page-libs/         page libraries you added
 ├── skills/            your skills
+├── task-skills/       copies of a task's skills its agents read (removed when the task ends)
+├── task-page-skills/  copies of the page skills for a task's pages (removed when it ends)
+├── task-page-drafts/  pages a task's agents write before submitting them (removed when it ends)
 ├── task-snapshots/    snapshots for tasks that work directly in your project folder
 └── worktrees/         one folder per task and per worker
 ```

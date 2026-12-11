@@ -191,7 +191,7 @@ describe.skipIf(!available)("a long job", () => {
     expect(first).toContain(`check-in on your job ${job!.id}`);
     expect(first).toMatch(/tick \d+/);
     expect(first).toContain("since it started");
-    expect(first).toContain(`{"job_stop":"${job!.id}"}`);
+    expect(first).toContain(`{"kind":"job_stop","id":"${job!.id}"}`);
     expect(second).toContain("since the last check-in");
     // Checked twice, woken once for the end, no failure counted, and the step reported.
     expect(ctx.behavior.jobNotes).toHaveLength(1);

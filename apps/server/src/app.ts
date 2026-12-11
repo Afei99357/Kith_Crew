@@ -8,6 +8,7 @@ import type {
   EventEnvelope,
   RuntimeInstallation,
   RuntimeInventory,
+  RuntimeSelection,
   TaskAttachment,
   TaskPageLink,
   TaskPagesList,
@@ -95,9 +96,11 @@ import {
 import { startPageServer } from "./pages/page-server.js";
 import { PageService, publicPage } from "./pages/page-service.js";
 import { PageSessionService, type PageSessionServiceOptions } from "./pages/page-session.js";
+import { versionPath } from "./pages/page-store.js";
 import { registerPageTaskChangeRoutes } from "./pages/page-task-changes.js";
 import { upgradeStoredPages } from "./pages/page-upgrades.js";
 import { TASK_ENDED, TaskPages } from "./pages/task-pages.js";
+import type { AgentHome } from "./sandbox/agent-homes.js";
 import type { prepareCheckSandbox, prepareSessionSandbox } from "./sandbox/session-preparation.js";
 import { AgentConfigService } from "./services/agent-config-service.js";
 import { AgentService } from "./services/agent-service.js";
@@ -222,7 +225,7 @@ const ProjectCreateSchema = z.discriminatedUnion("mode", [
 ]);
 
 export interface CreateAppOptions {
-  adapterFactory?: () => AgentRuntimeAdapter;
+  adapterFactory?: (selection: RuntimeSelection, agentHome?: AgentHome) => AgentRuntimeAdapter;
   inventory?: RuntimeInventory;
   skipDiscovery?: boolean;
   /** Stand-in for Linear's API in tests. */
@@ -316,10 +319,10 @@ export async function createApp(
     conversations,
     transcript,
     events,
-    (selection) =>
+    (selection, agentHome) =>
       options.adapterFactory
-        ? options.adapterFactory()
-        : createLeadAdapter(config, repos, logger, selection),
+        ? options.adapterFactory(selection, agentHome)
+        : createLeadAdapter(config, repos, logger, selection, undefined, agentHome),
     () => memoryWaitReason(memoryAvailableMb(), settings.get().memoryReserveMb),
     verificationService,
     attachments,
@@ -359,7 +362,11 @@ export async function createApp(
         pageId: record.id,
         version: latest.get(record.id) ?? 0,
       }))
-      .filter((entry) => entry.version > 0);
+      .filter((entry) => entry.version > 0)
+      .map((entry) => ({
+        ...entry,
+        file: versionPath(pages.pagesRoot, entry.pageId, entry.version),
+      }));
   };
   coordinator.pageSections = (taskId) => {
     const link = taskPageLinks.taskPageLink(taskId);
@@ -512,10 +519,10 @@ export async function createApp(
     },
     logger,
   });
-  // A task's page skill copies are a cache of its own: they go when the task ends (done,
-  // cancelled, failed), whatever ended it and wherever it ran.
+  // Kith's files for a task (skill copies, page drafts) are its own: they go when the task ends
+  // (done, cancelled, failed), whatever ended it and wherever it ran.
   db.onTaskStatus((taskId, status) => {
-    if (TASK_ENDED.has(status)) coordinator.taskPages?.removeSkillCopies(taskId);
+    if (TASK_ENDED.has(status)) coordinator.taskPages?.removeTaskFiles(taskId);
   });
   // A held page version goes with its page, its task or its project.
   events.subscribe((event) => {
@@ -530,17 +537,16 @@ export async function createApp(
       taskPages.dropHeld({ pageId: payload.pageId });
     else if (event.type === "task.removed" && event.taskId) {
       taskPages.dropHeld({ taskId: event.taskId });
-      taskPages.removeSkillCopies(event.taskId);
+      taskPages.removeTaskFiles(event.taskId);
     } else if (event.type === "project.removed" && event.projectId) {
       taskPages.dropHeld({ projectId: event.projectId });
       // Sent before the project's rows go: its tasks are still listed.
-      for (const task of repos.listTasks(event.projectId, true))
-        taskPages.removeSkillCopies(task.id);
+      for (const task of repos.listTasks(event.projectId, true)) taskPages.removeTaskFiles(task.id);
     }
   });
-  // The page skill copies of tasks that ended or were removed while Kith was not running (or
-  // that a session made again after its task ended).
-  coordinator.taskPages.sweepSkillCopies((taskId) => {
+  // The files of tasks that ended or were removed while Kith was not running (or that a session
+  // made again after its task ended).
+  coordinator.taskPages.sweepTaskFiles((taskId) => {
     const task = repos.getTask(taskId);
     return task !== null && !TASK_ENDED.has(task.status);
   });

@@ -21,7 +21,7 @@ and which version of Kith (`kithcrew --version`) and which operating system you 
 | Repository content, prompts, files the agents read, web pages they open | **Untrusted.** Can carry prompt injection or harmful scripts. |
 | Agent CLIs (Codex, Claude Code, OpenCode, pi, …) and the commands they run | Run as you. Kept inside Kith's sandbox below Full access. |
 | Kith's server | The only authority for paths, processes, Git, permissions and answers. |
-| Your provider logins | Owned by each provider's CLI. Kith checks that a login exists and never copies it into its own data. One exception, on macOS: the Claude Code sign-in token you paste (from `claude setup-token`) is kept in Kith's data folder, encrypted. It is a separate token, not your own Claude Code login, which Kith never reads. |
+| Your provider logins | Owned by each provider's CLI. Below Full access a task's CLI runs in a folder of Kith's (see the sandbox below): Codex and Claude Code use a link to your login file; pi gets a copy of its login file, and OpenCode a copy of your API keys (never a sign-in), kept in Kith's data folder, which only you can read. Page sessions do the same in their own folders. On macOS the Claude Code sign-in token you paste (from `claude setup-token`) is kept in Kith's data folder, encrypted. It is a separate token, not your own Claude Code login, which Kith never reads. |
 
 ## The server
 
@@ -53,10 +53,25 @@ runs inside Kith's sandbox
 bubblewrap on Linux, Seatbelt on macOS). Inside it:
 
 - **Files:** an agent writes only in the task's folder, a private temp folder and its CLI's own
-  state folder. By default it can read the rest of the computer except credential stores (SSH
+  folder in Kith's data (below). By default it can read the rest of the computer except credential stores (SSH
   and GPG keys, cloud and package-registry credentials, keyrings, browser profiles, shell
   histories) and other agents' logins; Kith's data folder is hidden. A project's **Keep agents'
   reads to this project** setting hides the rest of your home folder too.
+- **The agent's own folder:** a task's Codex, Claude Code, OpenCode or pi runs in a folder of
+  Kith's (`agent-homes` in Kith's data folder), not in `~/.codex`, `~/.claude`, OpenCode's
+  folders or `~/.pi/agent`, which a session can't write (only the login file, which the CLI
+  refreshes). Before each session Kith copies in your settings, instructions, MCP servers and
+  add-ons (skills, plugins, hooks, agents, …); the session can't change them, and a setting or
+  add-on you don't have is an empty one, so nothing a session leaves behind is loaded by your own
+  CLI or by a Full access session. The rest of that folder (the CLI's history, caches and the
+  tools it downloads) is shared by all the sandboxed tasks of that login, in every project: what
+  one task leaves there, a later one can use, inside its own sandbox. An OpenCode task keeps your
+  own OpenCode folders, as before, when its model is one you signed in to (rather than added with
+  an API key), as OpenCode would refresh that sign-in where Kith can't give it back, or when the
+  agent has no model chosen and your OpenCode settings name no default model (OpenCode then picks
+  one, maybe such a model): there a setting or add-on you don't have could be created by the
+  session. The other agents (Cursor, Copilot, Antigravity) also keep their own
+  folders.
 - **Protected files** (Git hooks and config, `.envrc`, `.mcp.json`, agent settings such as
   `.claude/` or `opencode.json`) can't be written without your approval, and Kith checks them
   again before it commits or merges.

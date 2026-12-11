@@ -5,11 +5,17 @@
  * copies, and can still write its own task folder. Skips where the sandbox (bubblewrap and socat)
  * is missing.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { taskPageSkillsDir } from "../apps/server/src/pages/task-pages.js";
 import {
   type SandboxSession,
   sandboxAvailable,
@@ -20,6 +26,7 @@ import {
   sessionSandboxOptions,
 } from "../apps/server/src/sandbox/session-preparation.js";
 import type { SkillsService } from "../apps/server/src/services/skills-service.js";
+import { taskPageDraftsDir, taskPageSkillsDir } from "../apps/server/src/services/task-files.js";
 import { cleanup, dirs, finished, fixture } from "./fixtures/workflow-app.js";
 
 process.env.KITH_LOG_LEVEL = "error";
@@ -127,5 +134,80 @@ describe.runIf(available)("a task session in the real sandbox and its page skill
     const own = await run(worker, `echo control > '${join(worker.worktree, "control.txt")}'`);
     expect(own.code, own.stderr).toBe(0);
     expect(readFileSync(join(worker.worktree, "control.txt"), "utf8")).toBe("control\n");
+  }, 60000);
+
+  it("reads its role's skill copies and writes its page drafts in Kith's data folder, nothing else there", async () => {
+    const ctx = await fixture();
+    const calls: SessionSandboxRequest[] = [];
+    ctx.app.coordinator.prepareSandbox = async (request) => {
+      calls.push(request);
+      return undefined;
+    };
+    await ctx.app.coordinator.start(ctx.taskId);
+    await finished(ctx.app, ctx.taskId);
+    const worker = calls.find((call) => !call.readOnly)!;
+    const readOnly = calls.find((call) => call.readOnly)!;
+    const dataDir = ctx.app.config.dataDir;
+    const home = mkdtempSync(join(tmpdir(), "kith-role-skill-sbx-home-"));
+    dirs.push(home);
+    const run = async (request: SessionSandboxRequest, cmd: string) => {
+      const options = sessionSandboxOptions({ ...request, profile: { nativeConfigRoot: home } });
+      const session = await startSandboxed({
+        ...options,
+        argv: ["sh", "-c", cmd],
+        cwd: request.worktree,
+        env: process.env,
+      });
+      sessions.push(session);
+      let stderr = "";
+      let stdout = "";
+      session.stdout.on("data", (d) => (stdout += d));
+      session.stderr.on("data", (d) => (stderr += d));
+      const code = await new Promise<number | null>((resolve) =>
+        session.child.once("exit", (exit) => resolve(exit)),
+      );
+      return { stdout, stderr, code };
+    };
+
+    // The role's skill copies: readable, never writable.
+    const skillsFolder = worker.kithReads?.find((path) => path.includes("task-skills"));
+    expect(skillsFolder, JSON.stringify(worker.kithReads)).toBeDefined();
+    const [first] = readdirSync(skillsFolder!);
+    const skillFile = join(skillsFolder!, first!, "SKILL.md");
+    const skillText = readFileSync(skillFile, "utf8");
+    const read = await run(worker, `cat '${skillFile}'`);
+    expect(read.code, read.stderr).toBe(0);
+    expect(read.stdout).toBe(skillText);
+    expect((await run(worker, `echo x > '${skillFile}'`)).code).not.toBe(0);
+    expect(readFileSync(skillFile, "utf8")).toBe(skillText);
+
+    // The drafts folder: the writing session writes there; a read-only session cannot.
+    expect(worker.pageDrafts).toBe(taskPageDraftsDir(dataDir, ctx.taskId, "lead"));
+    const draft = join(worker.pageDrafts!, "results.html");
+    const wrote = await run(worker, `echo '<p>draft</p>' > '${draft}'`);
+    expect(wrote.code, wrote.stderr).toBe(0);
+    expect(readFileSync(draft, "utf8")).toBe("<p>draft</p>\n");
+    const blocked = await run(readOnly, `echo x > '${join(readOnly.pageDrafts!, "ro.html")}'`);
+    expect(blocked.code).not.toBe(0);
+
+    // The rest of Kith's data folder stays hidden and unwritable: another agent's drafts, its
+    // database, and a new folder beside the drafts.
+    const other = taskPageDraftsDir(dataDir, ctx.taskId, "w-another");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, "theirs.html"), "another agent's draft");
+    for (const cmd of [
+      `cat '${join(other, "theirs.html")}'`,
+      `echo x > '${join(other, "theirs.html")}'`,
+      `cat '${ctx.app.config.dbPath}'`,
+    ]) {
+      const result = await run(worker, cmd);
+      expect(result.code, cmd).not.toBe(0);
+    }
+    expect(readFileSync(join(other, "theirs.html"), "utf8")).toBe("another agent's draft");
+    // Beside the drafts folder the session sees only the sandbox's empty stand-in for the hidden
+    // data folder: what it makes there never reaches Kith's folder.
+    const beside = join(dataDir, "task-page-drafts", ctx.taskId, "made-by-agent");
+    await run(worker, `mkdir '${beside}' && echo x > '${join(beside, "f")}'`);
+    expect(existsSync(beside)).toBe(false);
   }, 60000);
 });

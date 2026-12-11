@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { RuntimeAdapterContext, SandboxBinding } from "@kith/adapter-contract";
 import {
   type AgentAccess,
@@ -14,7 +15,9 @@ import type { HarnessConfig } from "../config.js";
 import { kithBridgePorts } from "../orchestration/command-bridge.js";
 import { sandboxFolders } from "../orchestration/permission-gate.js";
 import { resolveExecutable } from "../util/process.js";
+import type { AgentHome } from "./agent-homes.js";
 import { machineDevices } from "./machine-devices.js";
+import { providerAccess } from "./provider-access.js";
 import { isSandboxedRuntime, notSandboxableError, providerHome } from "./provider-homes.js";
 import { localProxy } from "./proxy.js";
 import {
@@ -39,6 +42,11 @@ export interface SessionSandboxRequest {
   runtime: RuntimeName;
   profile: Parameters<typeof providerHome>[2];
   model: string | null;
+  /**
+   * Kith's folder for the CLI (agent-homes): the session's provider home instead of the user's
+   * own folder, which then is not writable but for its login file.
+   */
+  agentHome?: AgentHome;
   worktree: string;
   hideSecretFiles?: boolean;
   /** The session only reads: the worktree is read-only inside the sandbox too. */
@@ -63,6 +71,16 @@ export interface SessionSandboxRequest {
    * never writable, as `attachmentView` is.
    */
   pageSkillsView?: string;
+  /**
+   * Kith's read-only folders for this session in its data folder, never in the task's folder:
+   * its role's skill copies (`taskSkillsDir`) and the saved versions of the task's pages.
+   */
+  kithReads?: string[];
+  /**
+   * The agent's page drafts folder (`taskPageDraftsDir`): writable for a writing session,
+   * readable for a read-only one. Inside Kith's data folder, which stays hidden around it.
+   */
+  pageDrafts?: string;
   /** The project's saved answers. */
   rules: PermissionRule[];
   /** Kith's interaction channel (the one adapters use). */
@@ -353,17 +371,38 @@ export function sessionSandboxOptions(request: SessionSandboxRequest): SessionSa
   const kithViews = [
     ...(request.attachmentView ? [request.attachmentView] : []),
     ...(request.pageSkillsView ? [request.pageSkillsView] : []),
+    ...(request.kithReads ?? []),
+    ...(request.pageDrafts && request.readOnly ? [request.pageDrafts] : []),
   ];
+  // The drafts folder is Kith's, not the project's: no folder rule decides it.
+  const drafts = request.pageDrafts && !request.readOnly ? [request.pageDrafts] : [];
   return {
     runtime: request.runtime,
-    providerHome: providerHome(request.config, runtime, request.profile),
+    ...(request.agentHome
+      ? { providerHome: request.agentHome.home, ownedHome: true }
+      : { providerHome: providerHome(request.config, runtime, request.profile) }),
     worktree: request.worktree,
     hideSecretFiles: request.hideSecretFiles,
     ...networkOptions(request, request.bridge?.endpoint ?? null),
-    readOnlyPaths: [...folders.readOnlyPaths, ...kithViews],
+    readOnlyPaths: [
+      ...folders.readOnlyPaths,
+      ...kithViews,
+      // In an agent home your own folder is not the CLI's, yet its existing settings stay denied:
+      // one may be a link to a file a project's folder covers (a dotfile repository).
+      ...(request.agentHome
+        ? providerAccess(runtime, request.agentHome.real).readOnlyPaths.filter((entry) =>
+            existsSync(entry),
+          )
+        : []),
+    ],
     readOnly: request.readOnly,
-    // A read-only session gets no extra writable folders.
-    writablePaths: request.readOnly ? [] : folders.writablePaths,
+    // A read-only session gets no extra writable folders. The login an agent home links stays
+    // writable for every session: the CLI refreshes it.
+    writablePaths: [
+      ...(request.readOnly ? [] : folders.writablePaths),
+      ...drafts,
+      ...(request.agentHome?.credentialFiles ?? []),
+    ],
     ...(request.sessionGit && !request.readOnly ? { sessionGit: request.sessionGit } : {}),
     readablePaths: [
       ...kithViews,
@@ -389,6 +428,8 @@ export type CheckSandboxRequest = Omit<
   | "bridge"
   | "attachmentView"
   | "pageSkillsView"
+  | "kithReads"
+  | "pageDrafts"
   | "onDenied"
 > & { onDenied(denial: SandboxDenial): void };
 

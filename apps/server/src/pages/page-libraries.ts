@@ -330,12 +330,6 @@ export function markerId(element: Element, html: string): string | null {
   return MARKER.exec(html.slice(at.startOffset, at.endOffset))?.[1] ?? null;
 }
 
-/** The built-in library a marker names, or null (see `markerId`). */
-export function markerLibrary(element: Element, html: string): PageLibrary | null {
-  const id = markerId(element, html);
-  return id === null ? null : (libraryById(id) ?? null);
-}
-
 /** Every file of a library, each with its pinned sha256. */
 export function libraryFiles(library: Pick<LibraryRelease, "styles" | "scripts" | "fonts">) {
   return [...library.styles, ...library.scripts, ...library.fonts] as LibraryFile[];
@@ -360,7 +354,6 @@ export function safeInline(text: string, tag: "script" | "style"): boolean {
 /** Insertions by release (folder, id, version and file hashes). */
 const insertionCache = new Map<string, string>();
 
-/** The release folders that have a cached insertion (for tests). */
 /** Forgets the cached insertions of the releases in `dir` (a release folder, or a library's). */
 export function forgetInsertions(dir: string): void {
   const prefix = dir.endsWith("/") ? dir : `${dir}/`;
@@ -368,6 +361,7 @@ export function forgetInsertions(dir: string): void {
     if (key.split("\0")[0]!.startsWith(prefix)) insertionCache.delete(key);
 }
 
+/** The release folders that have a cached insertion (for tests). */
 export function cachedInsertionDirs(): string[] {
   return [...new Set([...insertionCache.keys()].map((key) => key.split("\0")[0]!))];
 }
@@ -469,17 +463,6 @@ export function libraryCode(id: PageLibraryId): string {
   if (!library) throw new Error(`Unknown page library ${id}.`);
   const release = builtInRelease(library);
   return withoutSourceMap(readPinned(release, library.scripts[0]).toString("utf8"));
-}
-
-/** The ids of the libraries a page names with exact markers, each once, in page order. */
-export function markerIds(html: string): string[] {
-  if (!html.includes(`<script ${LIBRARY_ATTRIBUTE}="`)) return [];
-  const ids = new Set<string>();
-  for (const element of liveElements(parsePage(html))) {
-    const id = markerId(element, html);
-    if (id !== null) ids.add(id);
-  }
-  return [...ids];
 }
 
 /**

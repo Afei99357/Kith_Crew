@@ -23,6 +23,7 @@ import {
   isCodexUsageLimit,
 } from "../../orchestration/usage-limit.js";
 import { isPageHome } from "../../pages/page-home.js";
+import { isAgentHome } from "../../sandbox/agent-homes.js";
 import { tokenCounts } from "../../services/provider-usage.js";
 import { codexConfigRoot } from "../../services/runtime-discovery.js";
 import { processStartTimeMs, resolveExecutable, runCommand } from "../../util/process.js";
@@ -287,12 +288,16 @@ export class CodexAdapter implements AgentRuntimeAdapter {
     const pageSession = Boolean(
       input.sandbox && isPageHome(this.options.config, input.sandbox.providerRoot),
     );
+    // A session in a folder Kith owns (a page's, an agent home) cannot see ~/.codex.
+    const kithHome =
+      pageSession ||
+      Boolean(input.sandbox && isAgentHome(this.options.config, input.sandbox.providerRoot));
     const client = new JsonRpcClient({
-      // A page session runs the program itself: Codex's installer links ~/.local/bin/codex
-      // through ~/.codex/packages/standalone/current, which a page session (its own provider
-      // home) cannot see; the program's own folder is readable to every session. Task sessions
-      // run the command as given.
-      executable: pageSession ? realpathSync(executable) : executable,
+      // A session in Kith's own folder runs the program itself: Codex's installer links
+      // ~/.local/bin/codex through ~/.codex/packages/standalone/current, which such a session
+      // cannot see; the program's own folder is readable to every session. A session in your
+      // own Codex folder runs the command as given.
+      executable: kithHome ? realpathSync(executable) : executable,
       args,
       cwd: input.cwd,
       env: codexEnv,
@@ -300,6 +305,7 @@ export class CodexAdapter implements AgentRuntimeAdapter {
       onSpawn: (pid) => context.onProcessSpawned?.(pid, processStartTimeMs(pid) ?? Date.now()),
       requestTimeoutMs: 30000,
       onStderr: (line) => this.options.logger.debug("codex stderr", { line }),
+      logger: this.options.logger,
       onExit: (info) => {
         context.emit({ type: "process.output", stream: "stderr", text: "codex app-server exited" });
         context.onProcessExited?.({ exitCode: info.code, signal: info.signal });

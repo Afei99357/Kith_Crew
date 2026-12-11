@@ -220,7 +220,7 @@ const sizeProblem = (): Refusal => ({
 /**
  * Reads the candidate once: the bytes returned are the copy that is checked and saved.
  * `realParents`: every folder between `workDir` and the file must be a real folder, not a link
- * (a task agent's `.kith/pages/` in its own folder).
+ * (a task agent's drafts folder).
  */
 export async function readCandidate(
   workDir: string,

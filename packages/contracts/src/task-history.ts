@@ -334,30 +334,9 @@ export const TaskFactSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type LeadAgentChangedFact = z.infer<typeof LeadAgentChangedSchema>;
-export type MessagePostedFact = z.infer<typeof MessagePostedSchema>;
-export type TurnClaimedFact = z.infer<typeof TurnClaimedSchema>;
-export type ClaimReleasedFact = z.infer<typeof ClaimReleasedSchema>;
-export type ClaimHandedOffFact = z.infer<typeof ClaimHandedOffSchema>;
-export type MessageOutcomeFact = z.infer<typeof MessageOutcomeSchema>;
-export type MessageAnsweredFact = z.infer<typeof MessageAnsweredSchema>;
-export type MessageDroppedFact = z.infer<typeof MessageDroppedSchema>;
-export type DecisionAcceptedFact = z.infer<typeof DecisionAcceptedSchema>;
 export type PlanRevisedFact = z.infer<typeof PlanRevisedSchema>;
-export type DecisionSummaryFact = z.infer<typeof DecisionSummarySchema>;
-export type ApprovalRecordedFact = z.infer<typeof ApprovalRecordedSchema>;
-export type WorkerFallbackChangedFact = z.infer<typeof WorkerFallbackChangedSchema>;
-export type PermissionChangedFact = z.infer<typeof PermissionChangedSchema>;
-export type WorkerStartedFact = z.infer<typeof WorkerStartedSchema>;
-export type WorkerStartFailedFact = z.infer<typeof WorkerStartFailedSchema>;
 export type WorkerSwitchedFact = z.infer<typeof WorkerSwitchedSchema>;
 export type WorkerFallbackExhaustedFact = z.infer<typeof WorkerFallbackExhaustedSchema>;
-export type HelperAskedFact = z.infer<typeof HelperAskedSchema>;
-export type HelperAnsweredFact = z.infer<typeof HelperAnsweredSchema>;
-export type WorkerReportedFact = z.infer<typeof WorkerReportedSchema>;
-export type CheckRunFact = z.infer<typeof CheckRunSchema>;
-export type TaskLifecycleFact = z.infer<typeof TaskLifecycleSchema>;
-export type CompletionRecordedFact = z.infer<typeof CompletionRecordedSchema>;
-export type HistorySnapshotFact = z.infer<typeof HistorySnapshotSchema>;
 export type TaskFact = z.infer<typeof TaskFactSchema>;
 
 /**

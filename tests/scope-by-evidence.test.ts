@@ -5,7 +5,7 @@
  */
 import type { LeadStep, RequestPart } from "@kith/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkRequest, partState } from "../apps/server/src/orchestration/request-scope.js";
+import { checkRequest } from "../apps/server/src/orchestration/request-scope.js";
 import { sandboxAvailable } from "../apps/server/src/sandbox/sandbox-manager.js";
 import { cleanup, finished, fixture, until } from "./fixtures/workflow-app.js";
 
@@ -75,14 +75,10 @@ describe("the request in parts", () => {
     ).toHaveLength(2);
   });
 
-  it("steps must be in the plan, and a part is blocked when its step failed", () => {
+  it("steps must be in the plan", () => {
     expect(() => checkRequest(undefined, [part("a", ["ghost"])], [step("x")], users)).toThrow(
       /not in the plan: ghost/,
     );
-    const plan = [step("train", "failed"), step("runner", "completed")];
-    expect(partState(part("tune", ["train"]), plan)).toBe("blocked");
-    expect(partState(part("sweep", ["runner"]), plan)).toBe("done");
-    expect(partState(part("x", [], "msg-user"), plan)).toBe("not_done");
   });
 
   it("a plan with a leftover step is sent back before it's accepted; the lead's next plan goes through", async () => {

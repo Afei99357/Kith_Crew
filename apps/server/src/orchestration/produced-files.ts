@@ -24,7 +24,6 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { livePlaceholders } from "../sandbox/placeholders.js";
-import { inKithSkillCopy } from "../services/skills-service.js";
 import { removeFile } from "../util/remove-file.js";
 import { inProtectedFolder } from "./protected-files.js";
 import { isToolCache } from "./tool-caches.js";
@@ -52,9 +51,6 @@ type Git = {
   ): Promise<string>;
 };
 
-/** Kith's folder in an agent's copy: the pages it writes (`.kith/pages/`), kept out of Git. */
-const KITH_FOLDER = ".kith";
-
 /** The first line of a CACHEDIR.TAG (bford.info/cachedir): "everything here is a cache". */
 const CACHEDIR_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
 
@@ -77,8 +73,8 @@ export function environmentOrCache(dir: string): LeftFolder["kind"] | null {
 /**
  * The files Git ignores under `folder` (its repository root): the candidates for produced files.
  * Git names whole ignored folders once; Kith looks inside each, leaving out environments and
- * caches that mark themselves, tool caches, Git's own folders, Kith's `.kith/`, the skill copies
- * Kith put in `.agents/skills/`, protected files and live sandbox placeholders. Each file is
+ * caches that mark themselves, tool caches, Git's own folders, protected files and live sandbox
+ * placeholders. Each file is
  * listed once, also when Git names a folder and folders inside it. There is no limit on how many
  * files: a listing that fails throws. With `notIgnored`, the same for the new files Git does
  * not ignore that nobody committed (left in the folder, never merged).
@@ -110,10 +106,6 @@ export async function ignoredFiles(
     if (seen.has(path)) return;
     seen.add(path);
     if (placeholders.has(path) || path.split("/").includes(".git")) return;
-    // Kith's own folder in the agent's copy (task pages): saved by Kith, never a result file.
-    if (path === KITH_FOLDER || path.startsWith(`${KITH_FOLDER}/`)) return;
-    // A skill Kith copied in for the session: Kith's, never a result file.
-    if (inKithSkillCopy(folder, path)) return;
     const full = join(folder, path);
     if (inProtectedFolder(full)) return;
     let stat: Stats;

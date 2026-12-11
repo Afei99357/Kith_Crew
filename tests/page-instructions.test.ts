@@ -127,7 +127,7 @@ describe("pageInstructions", () => {
     expect(build(page)).toContain(`Submitting:\n${bullet}\n- Changing page.html shows nothing`);
     expect(build(task)).not.toContain("preview_page tool");
     const taskBullet =
-      '- Before you submit, send {"preview_page":{"name":"<name>"}} once: Kith renders /w/.kith/pages/<name>.html at 360 px and 1200 px wide, light and dark, and answers with what it measured (sideways scroll, words split in table cells, script errors, text cut off, empty charts) and, for a model that sees images, the paths of two pictures of the page to open. It makes no version. Fix what it shows, then submit.';
+      '- Before you submit, send {"kind":"preview_page","name":"<name>"} once: Kith renders /w/.kith/pages/<name>.html at 360 px and 1200 px wide, light and dark, and answers with what it measured (sideways scroll, words split in table cells, script errors, text cut off, empty charts) and, for a model that sees images, the paths of two pictures of the page to open. It makes no version. Fix what it shows, then submit.';
     const lines = build(task).split("\n");
     const at = lines.indexOf("Submitting:");
     expect(lines[at + 1]).toMatch(/^- Writing the file shows nothing to the user\./);

@@ -71,10 +71,17 @@ export interface SandboxSessionOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   /**
-   * The user's own provider folders (see providerHome). Its state is writable, its existing
-   * settings read-only; nothing is created for missing settings.
+   * The CLI's folders: Kith's agent home for it (`ownedHome`), else the user's own (see
+   * providerHome). Its state is writable, its settings read-only; in the user's own folders only
+   * the settings that exist, as nothing is created there.
    */
   providerHome: ProviderHome;
+  /**
+   * The provider home is Kith's own (an agent home): every protected path in it is read-only,
+   * missing ones too (on Linux the sandbox makes a placeholder for a missing one, in Kith's
+   * folder, never in the user's).
+   */
+  ownedHome?: boolean;
   hideSecretFiles?: boolean;
   /** Project allow rules and task grants (srt patterns): allowed without a question. */
   allowedDomains: string[];
@@ -459,11 +466,13 @@ export function buildConfig(
     // (~/.claude.json) are not.
     if (!existsSync(state) && path.extname(state) === "") mkdirSync(state, { recursive: true });
   }
-  // Only the provider's settings that exist are kept read-only. These are the user's real
-  // folders, and on Linux srt can only block a missing path by making a placeholder for it on
-  // disk (removed afterwards, but left behind if Kith is killed), so a missing one is not
-  // protected: the agent could create it. See docs/provider-compatibility.md.
-  const protectedSettings = access.readOnlyPaths.filter((entry) => existsSync(entry));
+  // In Kith's own provider home every protected path is read-only, missing ones too. In the
+  // user's real folders (pages and providers without an agent home) only the ones that exist:
+  // on Linux srt can only block a missing path by making a placeholder for it on disk (removed
+  // afterwards, but left behind if Kith is killed), so there a missing one is not protected.
+  const protectedSettings = options.ownedHome
+    ? access.readOnlyPaths
+    : access.readOnlyPaths.filter((entry) => existsSync(entry));
   const worktree = path.resolve(options.worktree);
   const extra = (options.writablePaths ?? [])
     .map((entry) => path.resolve(entry))

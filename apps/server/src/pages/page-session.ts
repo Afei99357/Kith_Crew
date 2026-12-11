@@ -232,7 +232,8 @@ const STOPPED_QUESTION = "No answer: the page's turn ended before the user answe
  * The agent's reply as it streams: written to the database, and announced with one
  * `page.message` event, every 250 ms or 2 KB, and before it is finished.
  */
-class Reply {
+/** An agent's reply on a page, streamed into its message in pieces (exported for tests). */
+export class Reply {
   text = "";
   private pending = "";
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -241,6 +242,7 @@ class Reply {
   constructor(
     private readonly pages: PageService,
     readonly message: PageMessage,
+    private readonly logger: Logger,
   ) {}
 
   add(delta: string, itemId: string | null): void {
@@ -267,8 +269,22 @@ class Reply {
     try {
       this.pages.repository.appendMessageText(this.message.id, piece);
       this.pages.emitMessage(this.message, piece);
+    } catch (error) {
+      if (this.pageGone()) return; // deleted meanwhile: nothing to keep the text for
+      this.logger.warn("Page reply text was not saved", {
+        pageId: this.message.pageId,
+        messageId: this.message.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** The page was deleted, or the database closed (Kith is shutting down). */
+  private pageGone(): boolean {
+    try {
+      return !this.pages.get(this.message.pageId);
     } catch {
-      // The page was deleted meanwhile.
+      return true;
     }
   }
 }
@@ -1253,7 +1269,11 @@ export class PageSessionService implements PageSessionControl {
           if (!run.reply) {
             // The reply goes right after the message it answers, before messages queued meanwhile.
             pages.updateMessage(run.message.id, { status: "done" });
-            run.reply = new Reply(pages, pages.addMessage(pageId, "assistant", "", "streaming"));
+            run.reply = new Reply(
+              pages,
+              pages.addMessage(pageId, "assistant", "", "streaming"),
+              this.logger,
+            );
           }
           if (!run.stopped) {
             const started = run.onTurnStart;

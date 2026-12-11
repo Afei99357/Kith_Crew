@@ -1,30 +1,12 @@
 import {
-  assertTransition,
   CreateTaskInputSchema,
-  canTransition,
   EnginePolicySchema,
   ExecutionSettingsSchema,
   HelperAnswerSchema,
   LeadCommandSchema,
-  nextTaskStatuses,
   RuntimeSelectionSchema,
 } from "@kith/contracts";
 import { describe, expect, it } from "vitest";
-
-describe("task state machine", () => {
-  it("allows the happy path", () => {
-    const path = ["draft", "queued", "preparing", "running", "awaiting_review", "done"] as const;
-    for (let index = 0; index < path.length - 1; index += 1) {
-      expect(canTransition(path[index]!, path[index + 1]!)).toBe(true);
-    }
-  });
-
-  it("rejects invalid transitions", () => {
-    expect(() => assertTransition("done", "running")).toThrow(/Invalid task transition/);
-    expect(canTransition("queued", "awaiting_review")).toBe(false);
-    expect(nextTaskStatuses("done")).toEqual([]);
-  });
-});
 
 describe("contract schemas", () => {
   it("parses task input with defaults", () => {

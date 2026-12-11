@@ -63,7 +63,7 @@ export function framedComments(
  */
 export function taskPageCommentsText(comments: TaskPageComments): string {
   return [
-    `About the page ${JSON.stringify(comments.title)} (pageId ${comments.pageId}), v${comments.version} — to change it, a step (yours or a worker's) writes a file under .kith/pages/ and calls submit_page with this pageId; while planning, plan that step and give the pageId in its details.`,
+    `About the page ${JSON.stringify(comments.title)} (pageId ${comments.pageId}), v${comments.version} — to change it, a step (yours or a worker's) writes the page in its drafts folder and calls submit_page with this pageId; while planning, plan that step and give the pageId in its details.`,
     ...framedComments(comments.note, comments.parts, LEAD_COMMENTS_ASK),
   ].join("\n");
 }

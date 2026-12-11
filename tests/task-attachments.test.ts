@@ -176,6 +176,8 @@ it("keeps PDF page selection in a plan revision and in the saved transcript", as
 it("answers an attachment question in Chat and accepts a follow-up without code review", async () => {
   const { app, project, origin, taskId, call } = await fixture(
     {
+      // A question with no acceptance criteria: criteria ask for a checked result.
+      criteria: "",
       onDecision: (decision) => {
         decision.action = "reply";
         decision.message = "The answer comes from the attached document.";

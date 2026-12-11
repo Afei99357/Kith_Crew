@@ -599,6 +599,7 @@ export class AcpAdapter implements AgentRuntimeAdapter {
       sandbox: input.sandbox,
       onSpawn: (pid) => context.onProcessSpawned?.(pid, processStartTimeMs(pid) ?? Date.now()),
       onStderr: (line) => this.options.logger.debug(`${spec.runtime} stderr`, { line }),
+      logger: this.options.logger,
       onExit: (info) => {
         context.onProcessExited?.({ exitCode: info.code, signal: info.signal });
         if (this.currentTurnId && this.client) {

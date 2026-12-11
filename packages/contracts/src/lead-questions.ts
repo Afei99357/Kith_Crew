@@ -37,7 +37,6 @@ export const LeadQuestionInputSchema = z
         message: "A question that waits for nothing needs a suggested answer.",
       });
   });
-export type LeadQuestionInput = z.infer<typeof LeadQuestionInputSchema>;
 
 /** The lead's answer to a question the page left open, settled with its reason. */
 export const SettledPageQuestionSchema = z.strictObject({

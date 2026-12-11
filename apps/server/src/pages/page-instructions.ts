@@ -76,7 +76,7 @@ export type PageAgent =
     }
   | {
       kind: "task";
-      /** Where the agent writes its pages: `<sessionDir>/.kith/pages`. */
+      /** Where the agent writes its pages: its drafts folder in Kith's data folder. */
       folder: string;
       /** The look a new page starts from (`taskLookNote`); none: not mentioned. */
       look?: string;
@@ -161,13 +161,13 @@ function taskParts(
   const folder = agent.folder;
   return [
     `You can make a page for the user: a single self-contained HTML file that Kith checks, saves as a version in its own data folder and shows to the user with this task. Make one only for a result worth showing (a report, a plan, a comparison, a chart); it does not replace your report.`,
-    `Where to write: ${folder}/<name>.html, where <name> is a short name of lowercase letters, digits and hyphens (at most 48), for example results. Make the folder if it is missing (a real folder, not a link). Kith keeps .kith/ out of Git. Design the page for the request: first settle who it is for, what they need to understand, decide or do after reading it, and so which parts it needs and which form carries each part (text, a table, a chart, a diagram, a mockup, something to try). In a task, don't stop to ask the user: state your assumptions on the page, or leave a real decision to the lead as an open question (openQuestions in the summary).`,
+    `Where to write: ${folder}/<name>.html, where <name> is a short name of lowercase letters, digits and hyphens (at most 48), for example results. That folder is Kith's drafts folder for you, outside your working folder: the page is not part of the project and never goes in it. Design the page for the request: first settle who it is for, what they need to understand, decide or do after reading it, and so which parts it needs and which form carries each part (text, a table, a chart, a diagram, a mockup, something to try). In a task, don't stop to ask the user: state your assumptions on the page, or leave a real decision to the lead as an open question (openQuestions in the summary).`,
     pageContract(libraries),
     ...(agent.look ? [agent.look] : []),
     `Submitting:
-- Writing the file shows nothing to the user. When a version is ready, send {"submit_page":{"name":"<name>","whatChanged":"one line that says what changed"}} through the Kith command channel, the same way as your other Kith commands. Kith reads ${folder}/<name>.html, checks it and publishes it as version 1 of a new page, and answers {"ok":true,"pageId":"<id>","version":1}, or tells you what failed (for a secret: where and what kind). Fix it and submit again.
-- Before you submit, send {"preview_page":{"name":"<name>"}} once: Kith renders ${folder}/<name>.html at 360 px and 1200 px wide, light and dark, and answers with what it measured (sideways scroll, words split in table cells, script errors, text cut off, empty charts) and, for a model that sees images, the paths of two pictures of the page to open. It makes no version. Fix what it shows, then submit.
-- For a new version of a page you made, add its pageId: {"submit_page":{"pageId":"<id>","name":"<name>","whatChanged":"…"}}. Without pageId Kith makes another page.
+- Writing the file shows nothing to the user. When a version is ready, send {"kind":"submit_page","name":"<name>","whatChanged":"one line that says what changed"} through the Kith command channel, the same way as your other Kith commands. Kith reads ${folder}/<name>.html, checks it and publishes it as version 1 of a new page, and answers {"ok":true,"pageId":"<id>","version":1}, or tells you what failed (for a secret: where and what kind). Fix it and submit again.
+- Before you submit, send {"kind":"preview_page","name":"<name>"} once: Kith renders ${folder}/<name>.html at 360 px and 1200 px wide, light and dark, and answers with what it measured (sideways scroll, words split in table cells, script errors, text cut off, empty charts) and, for a model that sees images, the paths of two pictures of the page to open. It makes no version. Fix what it shows, then submit.
+- For a new version of a page you made, add its pageId: {"kind":"submit_page","pageId":"<id>","name":"<name>","whatChanged":"…"}. Without pageId Kith makes another page.
 - Each submit makes a new version the user sees; submit when the page is ready, not after every edit.`,
     CHANGING_A_PAGE,
   ];

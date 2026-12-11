@@ -51,28 +51,20 @@ describe("produced files", () => {
     expect(files.find((file) => file.path === "output/model.bin")!.size).toBe(7);
   });
 
-  it("leave out Kith's own .kith/ folder (task pages, saved by Kith)", async () => {
+  it("a project's own .kith and .agents files count like any other, each listed once", async () => {
+    // Kith writes nothing in a task's folder: what is there is the project's or the agent's.
     const root = repo("r-kith");
     writeFileSync(join(root, ".gitignore"), "output/\n.kith\n");
-    write(root, ".kith/pages/results.html", "<!doctype html>");
-    write(root, "output/report.md", "findings\n");
-    const { files } = await ignoredFiles(git, root);
-    expect(files.map((file) => file.path)).toEqual(["output/report.md"]);
-  });
-
-  it("leave out the skill copies Kith put in .agents/skills, and list each file once", async () => {
-    const root = repo("r-skills");
-    // Kith's copy, kept out of Git the way Kith does it; and the user's own ignored skill.
-    write(root, ".agents/skills/kith-planning/SKILL.md", "---\nname: kith-planning\n---\n");
-    write(root, ".agents/skills/kith-planning/.kith-provisioned", "{}");
-    write(root, ".agents/skills/kith-planning/.gitignore", "*\n");
-    write(root, ".agents/skills/kith-planning/references/more.md", "more");
+    write(root, ".kith/notes.md", "the user's");
     write(root, ".agents/skills/mine/SKILL.md", "mine");
+    write(root, ".agents/skills/mine/references/more.md", "more");
     write(root, ".git/info/exclude", "/.agents/skills/mine\n");
     write(root, "output/report.md", "findings\n");
     const { files } = await ignoredFiles(git, root);
     expect(files.map((file) => file.path).sort()).toEqual([
       ".agents/skills/mine/SKILL.md",
+      ".agents/skills/mine/references/more.md",
+      ".kith/notes.md",
       "output/report.md",
     ]);
   });

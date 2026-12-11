@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import type { AgentProcess, SandboxBinding } from "@kith/adapter-contract";
 import { HarnessError } from "@kith/contracts";
+import type { Logger } from "../../logger.js";
 
 interface RpcMessage {
   id?: number | string;
@@ -38,6 +39,8 @@ export interface JsonRpcClientOptions {
   sandbox?: SandboxBinding;
   /** The CLI is running (its pid is known). */
   onSpawn?: (pid: number) => void;
+  /** Where a notification handler that throws is logged. */
+  logger?: Logger;
 }
 
 export class JsonRpcClient extends EventEmitter {
@@ -206,8 +209,12 @@ export class JsonRpcClient extends EventEmitter {
       for (const listener of this.notificationListeners) {
         try {
           listener(message.method, message.params);
-        } catch {
-          /* ignore listener errors */
+        } catch (error) {
+          // One handler's bug must not stop the others or the client.
+          this.options.logger?.warn("Notification handler failed", {
+            method: message.method,
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
       }
     }

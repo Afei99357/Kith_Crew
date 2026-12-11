@@ -241,7 +241,7 @@ export interface LeadContext {
   assignments: LeadAssignment[];
   workflow?: {
     version: 2;
-    documentAnswered?: boolean;
+    answeredInChat?: boolean;
     /** The user's request in parts and how the plan covers each (scope by evidence). */
     request?: Array<{ id: string; part: string; steps: string[]; notDoneMessageId?: string }>;
     /** Follow-up requests the lead declined in Chat. */

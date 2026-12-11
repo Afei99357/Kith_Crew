@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ignoredFiles } from "../apps/server/src/orchestration/produced-files.js";
-import { type TaskPages, taskPageSkillsDir } from "../apps/server/src/pages/task-pages.js";
+import type { TaskPages } from "../apps/server/src/pages/task-pages.js";
 import { buildConfig } from "../apps/server/src/sandbox/sandbox-manager.js";
 import {
   type SessionSandboxRequest,
@@ -32,6 +32,7 @@ import {
 } from "../apps/server/src/sandbox/session-preparation.js";
 import { GitService } from "../apps/server/src/services/git-service.js";
 import type { SkillsService } from "../apps/server/src/services/skills-service.js";
+import { taskPageSkillsDir } from "../apps/server/src/services/task-files.js";
 import { cleanup, dirs, finished, fixture, restart } from "./fixtures/workflow-app.js";
 
 process.env.KITH_LOG_LEVEL = "error";
@@ -70,11 +71,13 @@ const status = (dir: string) =>
     encoding: "utf8",
   });
 
-/** Out of Git, and not among the files offered for review. */
-async function outOfGit(dir: string): Promise<void> {
-  expect(status(dir)).not.toContain(".kith");
+/** Kith wrote nothing of its own in the agent's folder, and nothing is offered for review. */
+async function nothingOfKith(dir: string): Promise<void> {
+  expect(existsSync(join(dir, ".kith"))).toBe(false);
+  expect(existsSync(join(dir, ".agents"))).toBe(false);
+  expect(status(dir)).toBe("");
   const { files } = await ignoredFiles(new GitService(), dir);
-  expect(files.filter((file) => file.path.includes(".kith"))).toEqual([]);
+  expect(files).toEqual([]);
 }
 
 /**
@@ -119,9 +122,8 @@ describe("page skills copied for a task agent", () => {
     expect(text).toContain("## Skill: team-look");
     expect(text).toContain(located(folder));
     expect(text).not.toContain(UNAVAILABLE);
-    // Nothing is copied into the agent's folder; its .kith/ stays out of Git.
-    expect(existsSync(join(dir, ".kith", "page-skills"))).toBe(false);
-    await outOfGit(dir);
+    // Nothing is copied into the agent's folder.
+    await nothingOfKith(dir);
     // No staging folder left behind.
     expect(readdirSync(copiesOf(ctx)).filter((name) => name.startsWith("."))).toEqual([]);
   });
@@ -177,15 +179,14 @@ describe("page skills copied for a task agent", () => {
     expect(existsSync(join(folder, "extra.md"))).toBe(false);
   });
 
-  it("an in-place task: nothing in the project folder but .kith out of Git", async () => {
+  it("an in-place task: nothing in the project folder", async () => {
     const ctx = await fixture();
     const dir = ctx.app.repos.getProject(ctx.project.id)!.canonicalPath;
     const folder = lookSkill(ctx);
-    const text = await taskPages(ctx).instructions(taskOf(ctx), dir, true);
+    const text = await taskPages(ctx).instructions(taskOf(ctx), dir);
     expect(existsSync(join(folder, "references", "look.md"))).toBe(true);
     expect(text).toContain(located(folder));
-    expect(existsSync(join(dir, ".kith", "page-skills"))).toBe(false);
-    await outOfGit(dir);
+    await nothingOfKith(dir);
   });
 
   it("a failed copy still returns the instructions, saying the references are unavailable", async () => {
@@ -256,7 +257,7 @@ describe("the copies are a cache that ends with the task", () => {
     const dir = inPlace
       ? ctx.project.canonicalPath
       : ctx.app.repos.getWorktreeByTask(ctx.taskId)!.path;
-    await taskPages(ctx).instructions(taskOf(ctx), dir, inPlace);
+    await taskPages(ctx).instructions(taskOf(ctx), dir);
     expect(existsSync(join(copiesOf(ctx), "kith-pages", "SKILL.md"))).toBe(true);
   }
 
@@ -383,37 +384,7 @@ describe("the sandbox opens the copies read-only", () => {
   });
 });
 
-describe(".kith/ is kept out of Git without following a link", () => {
-  it("refuses a .kith that is a link: nothing is written where it points", async () => {
-    const ctx = await fixture();
-    const dir = worktree();
-    const elsewhere = outside();
-    symlinkSync(elsewhere, join(dir, ".kith"));
-    await expect(taskPages(ctx).keepOutOfGit(dir)).rejects.toThrow("not a real folder");
-    expect(readdirSync(elsewhere)).toEqual([]);
-  });
-
-  it("refuses a .kith/.gitignore that is a link: its target is untouched", async () => {
-    const ctx = await fixture();
-    const dir = worktree();
-    const target = join(outside(), "bashrc");
-    writeFileSync(target, "keep me\n");
-    mkdirSync(join(dir, ".kith"));
-    symlinkSync(target, join(dir, ".kith", ".gitignore"));
-    await expect(taskPages(ctx).keepOutOfGit(dir)).rejects.toThrow("not a real folder");
-    expect(readFileSync(target, "utf8")).toBe("keep me\n");
-  });
-
-  it("refuses a .kith/.gitignore link to a missing file: nothing is created", async () => {
-    const ctx = await fixture();
-    const dir = worktree();
-    const target = join(outside(), "new-file");
-    mkdirSync(join(dir, ".kith"));
-    symlinkSync(target, join(dir, ".kith", ".gitignore"));
-    await expect(taskPages(ctx).keepOutOfGit(dir)).rejects.toThrow("not a real folder");
-    expect(existsSync(target)).toBe(false);
-  });
-
+describe("a .kith link in the task's folder", () => {
   it("a .kith that became a link does not stop the task's next session", async () => {
     const ctx = await fixture({
       // The step's turn swaps .kith for a link (as a merge bringing one in would); the lead's
@@ -434,16 +405,5 @@ describe(".kith/ is kept out of Git without following a link", () => {
     ).toBe("awaiting_review");
     // Nothing was written through the link.
     expect(readdirSync(elsewhere)).toEqual([]);
-  });
-
-  it("writes the .gitignore in a real .kith, and rewrites one that differs", async () => {
-    const ctx = await fixture();
-    const dir = worktree();
-    await taskPages(ctx).keepOutOfGit(dir);
-    expect(readFileSync(join(dir, ".kith", ".gitignore"), "utf8")).toBe("*\n");
-    writeFileSync(join(dir, ".kith", ".gitignore"), "something longer than before\n");
-    await taskPages(ctx).keepOutOfGit(dir);
-    expect(readFileSync(join(dir, ".kith", ".gitignore"), "utf8")).toBe("*\n");
-    rmSync(join(dir, ".kith"), { recursive: true, force: true });
   });
 });

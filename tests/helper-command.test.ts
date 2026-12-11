@@ -483,7 +483,10 @@ describe("helper command details", () => {
       delete proto.supportsOutputSchema;
     }
     expect(prompt).toContain("Answer format: your final message is your answer to Kith");
-    expect(prompt).toContain("send ask_helpers and helper_answers by running");
+    // The requests are spelled out: only what an output-schema lead can send.
+    expect(prompt).toContain("Requests are the one exception: send them by running");
+    expect(prompt).toContain('- {"kind":"ask_helpers","questions":[{"question":"<question>"}]}: ');
+    expect(prompt).not.toContain('{"kind":"job"');
     expect(prompt).toMatch(/command\.mjs" <<'KITH_COMMAND'/);
     expect(prompt).not.toContain("No command means the turn is incomplete.");
     expect(prompt).not.toContain("For a supervisor command include id");

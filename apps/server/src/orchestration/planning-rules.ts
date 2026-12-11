@@ -18,7 +18,7 @@ export interface PlanningContext {
  * hear about pages. The page rules themselves stay with page_instructions.
  */
 export const PAGES_RULE =
-  "Pages: the agent doing a step can make a Kith page (a self-contained HTML report, table, plan or chart, shown in the task's Pages tab and Chat) by calling page_instructions. When the user asks for a page, report or chart to look at, plan the step that makes it to make a Kith page and say so in its details, not a Markdown or HTML file in the repository unless the user asks for a file. A step that revises a page the task made gives its pageId in its details.";
+  'Pages: the agent doing a step can make a Kith page (a self-contained HTML report, table, plan or chart, shown in the task\'s Pages tab and Chat) by sending {"kind":"page_instructions"}. When the user asks for a page, report or chart to look at, plan the step that makes it to make a Kith page and say so in its details, not a Markdown or HTML file in the repository unless the user asks for a file. A step that revises a page the task made gives its pageId in its details.';
 
 /**
  * Part of rule 8, and the hand-off's open-questions line: one wording for both. Kith checks it on

@@ -95,7 +95,8 @@ export class Database {
   readonly raw: DatabaseSync;
   readonly path: string;
   private closed = false;
-  private readonly log: Logger;
+  /** The database's logger, also for the stores and services built on it. */
+  readonly log: Logger;
 
   constructor(path: string, logger: Logger) {
     this.path = path;
@@ -231,6 +232,11 @@ export class Database {
         });
       }
     return value;
+  }
+
+  /** False once `close()` ran (Kith is shutting down). */
+  get isOpen(): boolean {
+    return !this.closed;
   }
 
   close(): void {

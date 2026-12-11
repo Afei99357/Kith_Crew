@@ -96,8 +96,13 @@ export class EventStore {
     for (const subscriber of this.subscribers) {
       try {
         subscriber(event);
-      } catch {
-        /* a broken subscriber must not break event persistence */
+      } catch (error) {
+        // A broken subscriber must not break event persistence or the other subscribers.
+        this.database.log.error("Event subscriber failed", {
+          type: event.type,
+          taskId: event.taskId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
   }

@@ -357,7 +357,6 @@ export const SetPageAgentInputSchema = z.object({
   model: z.string().min(1).max(200),
   reasoning: z.string().min(1).max(50).nullable().optional(),
 });
-export type SetPageAgentInput = z.infer<typeof SetPageAgentInputSchema>;
 
 /** A website or folder the page's agent may (allow) or may not (deny) use, for this page only. */
 export const PageAccessEntrySchema = z.object({

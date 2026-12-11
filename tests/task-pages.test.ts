@@ -1,6 +1,7 @@
 /**
  * Pages M4: a task's lead or worker makes a page. It asks Kith for the page instructions, writes
- * `.kith/pages/<name>.html` in its own folder and submits it through the task's command channel;
+ * `<name>.html` in the drafts folder they name (in Kith's data folder, never the task's folder)
+ * and submits it through the task's command channel;
  * Kith reads the file on the host (no links, a regular file, at most 10 MB) and publishes it as a
  * page of the task, with the same checks, versions and secret handling page sessions have.
  */
@@ -12,7 +13,6 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -29,12 +29,11 @@ import {
   readCandidate,
 } from "../apps/server/src/pages/page-store.js";
 import {
-  pageCommandInput,
   TASK_PAGE_NOTE,
   type TaskPageCaller,
   type TaskPages,
-  taskPageSkillsDir,
 } from "../apps/server/src/pages/task-pages.js";
+import { taskPageDraftsDir, taskPageSkillsDir } from "../apps/server/src/services/task-files.js";
 import { fakeInstallation } from "./fixtures/fake-adapter.js";
 import { FAKE_JPEG, FakeRenderer } from "./fixtures/fake-renderer.js";
 import { SAMPLE_PAGE } from "./fixtures/pages/sample-page.js";
@@ -55,9 +54,21 @@ const UNCHECKED = {
   note: "Rules 6 to 8 were not checked: Kith has no browser (Chromium) on this computer. The version is saved.",
 } as const;
 
-function writePage(cwd: string, name: string, html: string): void {
-  mkdirSync(join(cwd, ".kith", "pages"), { recursive: true });
-  writeFileSync(join(cwd, ".kith", "pages", `${name}.html`), html);
+/** Writes a page draft in `drafts` (an agent's drafts folder). */
+function writePage(drafts: string, name: string, html: string): void {
+  mkdirSync(drafts, { recursive: true });
+  writeFileSync(join(drafts, `${name}.html`), html);
+}
+
+/** The drafts folder the page instructions name: where the agent writes its pages. */
+function draftsIn(instructions: string): string {
+  return /Where to write: (\S+)\/<name>\.html/.exec(instructions)![1]!;
+}
+
+/** Asks for the page instructions as an agent does, and answers the drafts folder they name. */
+async function askDrafts(text: string): Promise<string> {
+  const reply = result(await submitWorkflowCommand(text, { page_instructions: {} }));
+  return draftsIn(reply.instructions as string);
 }
 
 const result = (reply: CommandReply) => {
@@ -85,6 +96,7 @@ describe("task agents make pages through the command channel", () => {
     let instructions = "";
     let leadCwd = "";
     let workerCwd = "";
+    let workerDrafts = "";
     const ctx = await fixture({
       delegate: true,
       onLeadTurn: async (text) => {
@@ -92,7 +104,7 @@ describe("task agents make pages through the command channel", () => {
         leadCwd = ctx.behavior.sessionInputs!.at(-1)!.cwd;
         instructions = result(await submitWorkflowCommand(text, { page_instructions: {} }))
           .instructions as string;
-        writePage(leadCwd, "plan", page("The plan"));
+        writePage(draftsIn(instructions), "plan", page("The plan"));
         replies.lead = result(
           await submitWorkflowCommand(text, {
             submit_page: { name: "plan", whatChanged: "First plan page" },
@@ -102,13 +114,14 @@ describe("task agents make pages through the command channel", () => {
       onWorkerTurn: async (text, cwd) => {
         if (!text.includes("Build result0") || replies.worker) return;
         workerCwd = cwd;
-        writePage(cwd, "results", page("Results"));
+        workerDrafts = await askDrafts(text);
+        writePage(workerDrafts, "results", page("Results"));
         replies.worker = result(
           await submitWorkflowCommand(text, {
             submit_page: { name: "results", whatChanged: "First results" },
           }),
         );
-        writePage(cwd, "results", page("Results, again"));
+        writePage(workerDrafts, "results", page("Results, again"));
         replies.again = result(
           await submitWorkflowCommand(text, {
             submit_page: {
@@ -128,8 +141,12 @@ describe("task agents make pages through the command channel", () => {
     expect(instructions).toContain(
       "The page rules. Kith checks rules 1 to 5 on every version, and rules 6 to 8 whenever it has its browser (Chromium); it refuses a page that breaks one. Everything else you are told about pages is advice.",
     );
-    expect(instructions).toContain(join(leadCwd, ".kith", "pages"));
-    expect(instructions).toContain('{"submit_page":{"name":"<name>"');
+    // The drafts folder: Kith's, for this task's lead, never in the lead's working folder.
+    expect(draftsIn(instructions)).toBe(
+      taskPageDraftsDir(ctx.app.config.dataDir, ctx.taskId, "lead"),
+    );
+    expect(draftsIn(instructions).startsWith(leadCwd)).toBe(false);
+    expect(instructions).toContain('{"kind":"submit_page","name":"<name>"');
     expect(instructions).toContain("## Skill: kith-pages");
 
     // The lead's page: a row of the task with no step, v1 in Kith's data folder.
@@ -160,20 +177,21 @@ describe("task agents make pages through the command channel", () => {
       1, 2,
     ]);
 
-    // .kith/ stays out of Git: not part of the worker's result.
+    // Nothing of the page is in the worker's folder or its result; each agent has its own drafts.
     expect(
       execFileSync("git", ["-C", workerCwd, "status", "--porcelain", "--untracked-files=all"], {
         encoding: "utf8",
       }),
-    ).not.toContain(".kith");
-    expect(state.workers.every((w) => !w.snapshot?.patch.includes(".kith"))).toBe(true);
+    ).toBe("");
+    expect(state.workers.every((w) => !w.snapshot?.patch.includes("results.html"))).toBe(true);
+    expect(workerDrafts).not.toBe(draftsIn(instructions));
 
     // Ordinary prompts: the one line, once; none of the page rules.
     expect(ctx.behavior.workerPrompts?.length ?? 0).toBeGreaterThan(0);
     for (const prompt of ctx.behavior.workerPrompts ?? []) {
       expect(prompt.split(TASK_PAGE_NOTE).length - 1).toBe(1);
       expect(prompt).not.toContain("The page rules");
-      expect(prompt).not.toContain(".kith/pages");
+      expect(prompt).not.toContain("task-page-drafts");
     }
 
     // A deleted task leaves its pages and their versions. Kith deletes a started task with its
@@ -194,8 +212,7 @@ describe("task agents make pages through the command channel", () => {
       onImplementationTurn: async (text, context) => {
         if (reply) return;
         void context;
-        const cwd = ctx.behavior.sessionInputs!.at(-1)!.cwd;
-        writePage(cwd, "summary", page("Summary"));
+        writePage(await askDrafts(text), "summary", page("Summary"));
         reply = result(
           await submitWorkflowCommand(text, {
             submit_page: { name: "summary", whatChanged: "Summary" },
@@ -220,14 +237,14 @@ describe("task agents make pages through the command channel", () => {
 
   it("a page with what looks like a secret: after two tries the task asks the user", async () => {
     const replies: Array<Record<string, unknown>> = [];
-    let workerCwd = "";
+    let workerDrafts = "";
     const ctx = await fixture({
       delegate: true,
-      onWorkerTurn: async (text, cwd) => {
+      onWorkerTurn: async (text) => {
         if (!text.includes("Build result0") || replies.length) return;
-        workerCwd = cwd;
+        workerDrafts = await askDrafts(text);
         for (const name of ["kept", "saved"]) {
-          writePage(cwd, name, page(`Page ${name}`, `token ${SECRET}`));
+          writePage(workerDrafts, name, page(`Page ${name}`, `token ${SECRET}`));
           for (let i = 0; i < 2; i++)
             replies.push(
               result(
@@ -303,12 +320,12 @@ describe("task agents make pages through the command channel", () => {
       taskId: ctx.taskId,
       projectId: ctx.project.id,
       stepId: null,
-      sessionDir: workerCwd,
+      drafts: workerDrafts,
       runtime: "codex",
       model: "fake-model",
       reasoning: null,
     };
-    writePage(workerCwd, "saved", page("Page saved", "clean now"));
+    writePage(workerDrafts, "saved", page("Page saved", "clean now"));
     expect(
       await taskPages(ctx.app).submitTaskPage(caller, { name: "saved", whatChanged: "again" }),
     ).toEqual({ ok: true, pageId: saved, version: 2, ...UNCHECKED });
@@ -344,7 +361,7 @@ describe("what Kith reads from a task agent's folder", () => {
       taskId: ctx.taskId,
       projectId: ctx.project.id,
       stepId: null,
-      sessionDir,
+      drafts: sessionDir,
       runtime: "codex",
       model: "fake-model",
       reasoning: null,
@@ -358,7 +375,7 @@ describe("what Kith reads from a task agent's folder", () => {
 
   it("refuses names with .. or /, links, link folders, FIFOs, folders, hard links and large files", async () => {
     const { ctx, sessionDir, outside, submit } = await setup();
-    const pagesDir = join(sessionDir, ".kith", "pages");
+    const pagesDir = sessionDir;
     for (const name of ["../x", "a/b", "..", "", "A", "x".repeat(49)])
       refused(await submit({ name, whatChanged: "x" }));
     // A page outside the folder, reached by `..` in the name: refused by the name rule above.
@@ -390,30 +407,6 @@ describe("what Kith reads from a task agent's folder", () => {
 
     // Nothing was published.
     expect(ctx.app.pages.repository.list().filter((p) => p.taskId === ctx.taskId)).toEqual([]);
-  }, 60_000);
-
-  it("refuses .kith or .kith/pages that is a link, inside the folder or out", async () => {
-    const { sessionDir, outside, submit } = await setup();
-    // .kith links to a folder outside holding pages/x.html.
-    mkdirSync(join(outside, "pages"), { recursive: true });
-    writeFileSync(join(outside, "pages", "x.html"), page("Outside"));
-    symlinkSync(outside, join(sessionDir, ".kith"));
-    refused(await submit({ name: "x", whatChanged: "x" }));
-    // .kith links to a folder inside.
-    unlinkSync(join(sessionDir, ".kith"));
-    mkdirSync(join(sessionDir, "inside", "pages"), { recursive: true });
-    writeFileSync(join(sessionDir, "inside", "pages", "x.html"), page("Inside"));
-    symlinkSync(join(sessionDir, "inside"), join(sessionDir, ".kith"));
-    refused(await submit({ name: "x", whatChanged: "x" }));
-    // .kith is real, .kith/pages links inside.
-    unlinkSync(join(sessionDir, ".kith"));
-    mkdirSync(join(sessionDir, ".kith"));
-    symlinkSync(join(sessionDir, "inside", "pages"), join(sessionDir, ".kith", "pages"));
-    refused(await submit({ name: "x", whatChanged: "x" }));
-    // Made real, it is published.
-    rmSync(join(sessionDir, ".kith"), { recursive: true });
-    writePage(sessionDir, "x", page("Real"));
-    expect(await submit({ name: "x", whatChanged: "x" })).toMatchObject({ ok: true, version: 1 });
   }, 60_000);
 
   it("refuses the pageId of another task's page or of a page made in Pages", async () => {
@@ -457,7 +450,7 @@ describe("what Kith reads from a task agent's folder", () => {
       submit({ pageId: first.pageId, name: "x", whatChanged: "one" }),
       submit(
         { pageId: first.pageId, name: "x", whatChanged: "two" },
-        { ...caller, sessionDir: second, stepId: "s2" },
+        { ...caller, drafts: second, stepId: "s2" },
       ),
     ]);
     expect(replies.map((reply) => (reply as { version: number }).version).sort()).toEqual([2, 3]);
@@ -477,7 +470,7 @@ describe("reading the page file (page-store)", () => {
     const work = mkdtempSync(join(tmpdir(), "kith-grow-"));
     dirs.push(work);
     writePage(work, "x", page("Small"));
-    const file = join(work, ".kith", "pages", "x.html");
+    const file = join(work, "x.html");
     const max = 10 * 1024 * 1024;
     pageStoreHooks.afterStat = async () => {
       writeFileSync(file, Buffer.alloc(3 * max, 0x61), { flag: "a" });
@@ -535,125 +528,15 @@ describe("reading the page file (page-store)", () => {
     writePage(work, "x", page("X"));
     writePage(work, "y", page("Y"));
     const real = realpathSync(work);
-    const file = join(real, ".kith", "pages", "x.html");
+    const file = join(real, "x.html");
     const handle = await open(file, "r");
     try {
       expect(await openedInside(handle, file, real, file)).toBe(true);
-      // Inside the folder, but not the name Kith asked for (a swapped `.kith`).
-      expect(await openedInside(handle, file, real, join(real, ".kith", "pages", "y.html"))).toBe(
-        false,
-      );
+      // Inside the folder, but not the name Kith asked for (a swapped file).
+      expect(await openedInside(handle, file, real, join(real, "y.html"))).toBe(false);
     } finally {
       await handle.close();
     }
-  });
-});
-
-describe(".kith/ is kept out of Git before an agent can commit it", () => {
-  const git = (cwd: string, ...args: string[]) => {
-    try {
-      return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
-    } catch {
-      return "";
-    }
-  };
-
-  it("from the session's start, without any page command", async () => {
-    let cwd = "";
-    const ctx = await fixture({
-      onLeadTurn: async () => {
-        if (cwd) return;
-        cwd = ctx.behavior.sessionInputs!.at(-1)!.cwd;
-        // Written and never submitted: `git add -A` must not pick it up.
-        writePage(cwd, "draft", page("Draft"));
-      },
-    });
-    await ctx.app.coordinator.start(ctx.taskId);
-    await finished(ctx.app, ctx.taskId);
-    expect(cwd).not.toBe("");
-    expect(git(cwd, "check-ignore", ".kith/pages/draft.html")).toBe(".kith/pages/draft.html");
-  });
-
-  it("in Kith's worktree, the project's Git config is left as it was and the user's global ignore file still applies", async () => {
-    let cwd = "";
-    const ctx = await fixture({
-      onLeadTurn: async () => {
-        if (cwd) return;
-        cwd = ctx.behavior.sessionInputs!.at(-1)!.cwd;
-        writePage(cwd, "draft", page("Draft"));
-      },
-    });
-    const project = ctx.project.canonicalPath;
-    const configBefore = readFileSync(join(project, ".git", "config"), "utf8");
-    await ctx.app.coordinator.start(ctx.taskId);
-    await finished(ctx.app, ctx.taskId);
-    expect(realpathSync(cwd)).not.toBe(realpathSync(project));
-    // The task's skills are there (the built-in ones), and `.kith/` with the page.
-    expect(existsSync(join(cwd, ".agents", "skills"))).toBe(true);
-    expect(readFileSync(join(project, ".git", "config"), "utf8")).toBe(configBefore);
-    const gitDir = git(cwd, "rev-parse", "--absolute-git-dir");
-    expect(existsSync(join(gitDir, "config.worktree"))).toBe(false);
-    // The user's global ignore file keeps `.env` out of Git in Kith's worktree too.
-    const home = mkdtempSync(join(tmpdir(), "kith-global-ignore-"));
-    dirs.push(home);
-    writeFileSync(join(home, "ignore"), ".env\n");
-    writeFileSync(join(home, "gitconfig"), `[core]\n\texcludesFile = ${join(home, "ignore")}\n`);
-    writeFileSync(join(cwd, ".env"), "SECRET=1\n");
-    const userGit = (...args: string[]) =>
-      execFileSync("git", ["-C", cwd, ...args], {
-        encoding: "utf8",
-        env: { ...process.env, GIT_CONFIG_GLOBAL: join(home, "gitconfig") },
-      }).trim();
-    expect(userGit("check-ignore", ".env")).toBe(".env");
-    expect(userGit("check-ignore", ".kith/pages/draft.html")).toBe(".kith/pages/draft.html");
-    // Kith's files and the ignored `.env` stay out of Git (the agent's own work may show).
-    expect(userGit("status", "--porcelain", "--untracked-files=all")).not.toMatch(
-      /\.agents|\.kith|\.env/,
-    );
-  });
-
-  it("first in submit_page, even when the submit is refused", async () => {
-    const ctx = await fixture();
-    const dir = mkdtempSync(join(tmpdir(), "kith-task-pages-git-"));
-    dirs.push(dir);
-    execFileSync("git", ["-C", dir, "init", "-q"]);
-    writePage(dir, "results", page("Results"));
-    const caller: TaskPageCaller = {
-      taskId: ctx.taskId,
-      projectId: ctx.project.id,
-      stepId: null,
-      sessionDir: dir,
-      runtime: "codex",
-      model: "fake-model",
-      reasoning: null,
-    };
-    const reply = await taskPages(ctx.app).submitTaskPage(caller, { name: "Bad Name" });
-    expect(reply.ok).toBe(false);
-    expect(git(dir, "check-ignore", ".kith/pages/results.html")).toBe(".kith/pages/results.html");
-  });
-
-  it("in place, only the repository's own exclude file: no Git config is changed", async () => {
-    let cwd = "";
-    const ctx = await fixture(
-      {
-        onLeadTurn: async () => {
-          if (cwd) return;
-          cwd = ctx.behavior.sessionInputs!.at(-1)!.cwd;
-          writePage(cwd, "draft", page("Draft"));
-        },
-      },
-      { workspace: "project" },
-    );
-    await ctx.app.coordinator.start(ctx.taskId);
-    await finished(ctx.app, ctx.taskId);
-    const project = ctx.project.canonicalPath;
-    expect(realpathSync(cwd)).toBe(realpathSync(project));
-    expect(git(project, "config", "--get", "extensions.worktreeConfig")).toBe("");
-    expect(git(project, "config", "--get-all", "core.excludesFile")).toBe("");
-    expect(readFileSync(join(project, ".git", "info", "exclude"), "utf8").split("\n")).toContain(
-      "/.kith",
-    );
-    expect(git(project, "check-ignore", ".kith/pages/draft.html")).toBe(".kith/pages/draft.html");
   });
 });
 
@@ -662,7 +545,7 @@ describe("held secret versions are dropped", () => {
     taskId: ctx.taskId,
     projectId: ctx.project.id,
     stepId: null,
-    sessionDir: dir,
+    drafts: dir,
     runtime: "codex",
     model: "fake-model",
     reasoning: null,
@@ -749,7 +632,7 @@ describe("libraries for a task's page", () => {
         taskId: ctx.taskId,
         projectId: ctx.project.id,
         stepId: null,
-        sessionDir: dir,
+        drafts: dir,
         runtime: "codex",
         model: "fake-model",
         reasoning: null,
@@ -774,7 +657,7 @@ describe("preview_page in a task", () => {
       taskId: ctx.taskId,
       projectId: ctx.project.id,
       stepId: null,
-      sessionDir,
+      drafts: sessionDir,
       runtime: "codex",
       model: "fake-model",
       reasoning: null,
@@ -794,14 +677,7 @@ describe("preview_page in a task", () => {
   const refused = (reply: unknown) =>
     expect(reply).toMatchObject({ ok: false, problems: [{ rule: "candidate" }] });
 
-  it("pageCommandInput knows preview_page", () => {
-    expect(pageCommandInput({ preview_page: { name: "r" } })).toEqual({
-      kind: "preview",
-      input: { name: "r" },
-    });
-  });
-
-  it("renders .kith/pages/<name>.html and makes no page or version", async () => {
+  it("renders <name>.html in the drafts folder and makes no page or version", async () => {
     const { ctx, renderer, sessionDir, preview } = await setup();
     writePage(sessionDir, "r", page("Report"));
     expect(await preview({ name: "r" })).toMatchObject({ ok: true, versionMade: false });
@@ -849,13 +725,11 @@ describe("preview_page in a task", () => {
     const { ctx, renderer, sessionDir, outside, caller, preview } = await setup();
     refused(await preview({ name: "../x" }));
     refused(await preview({}));
-    // .kith/pages is a link to a folder outside.
-    mkdirSync(join(outside, "pages"), { recursive: true });
-    writeFileSync(join(outside, "pages", "x.html"), page("Outside"));
-    mkdirSync(join(sessionDir, ".kith"), { recursive: true });
-    symlinkSync(join(outside, "pages"), join(sessionDir, ".kith", "pages"));
+    // A page file that is a link to a file outside.
+    writeFileSync(join(outside, "x.html"), page("Outside"));
+    symlinkSync(join(outside, "x.html"), join(sessionDir, "x.html"));
     refused(await preview({ name: "x" }));
-    unlinkSync(join(sessionDir, ".kith", "pages"));
+    unlinkSync(join(sessionDir, "x.html"));
     // Another task's page.
     writePage(sessionDir, "x", page("Mine"));
     const other = await taskPages(ctx.app).submitTaskPage(
@@ -902,12 +776,7 @@ describe("preview_page in a task", () => {
 
   it("each session of a task starts its preview counts again", async () => {
     const calls: Array<[string, string]> = [];
-    let leadCwd = "";
-    const ctx = await fixture({
-      onLeadTurn: async () => {
-        leadCwd = ctx.behavior.sessionInputs!.at(-1)!.cwd;
-      },
-    });
+    const ctx = await fixture();
     const pages = taskPages(ctx.app);
     const reset = pages.resetPreviews.bind(pages);
     pages.resetPreviews = (taskId, dir) => {
@@ -917,17 +786,11 @@ describe("preview_page in a task", () => {
     await ctx.app.coordinator.start(ctx.taskId);
     await finished(ctx.app, ctx.taskId);
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls).toContainEqual([ctx.taskId, leadCwd]);
+    expect(calls).toContainEqual([
+      ctx.taskId,
+      taskPageDraftsDir(ctx.app.config.dataDir, ctx.taskId, "lead"),
+    ]);
   }, 60_000);
-
-  it("a .kith that is a link is refused before anything is read", async () => {
-    const { renderer, sessionDir, outside, preview } = await setup();
-    mkdirSync(join(outside, "pages"), { recursive: true });
-    writeFileSync(join(outside, "pages", "r.html"), page("Outside"));
-    symlinkSync(outside, join(sessionDir, ".kith"));
-    refused(await preview({ name: "r" }));
-    expect(renderer.requests).toEqual([]);
-  });
 });
 
 describe("a task's previews and submits after the task ended", () => {
@@ -947,7 +810,7 @@ describe("a task's previews and submits after the task ended", () => {
       taskId: ctx.taskId,
       projectId: ctx.project.id,
       stepId: null,
-      sessionDir,
+      drafts: sessionDir,
       runtime: "codex",
       model: "fake-model",
       reasoning: null,
@@ -1038,7 +901,7 @@ describe("a retry of a new page's first submit", () => {
     taskId: ctx.taskId,
     projectId: ctx.project.id,
     stepId: null,
-    sessionDir: dir,
+    drafts: dir,
     runtime: "codex",
     model: "fake-model",
     reasoning: null,

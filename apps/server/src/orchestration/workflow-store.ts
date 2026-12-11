@@ -209,7 +209,8 @@ export interface WorkflowState {
   sessionRestarts?: Record<string, SessionRestart>;
   nativeContexts?: Record<string, { session: NativeSession; identity: string }>;
   plan: LeadStep[];
-  documentAnswered?: boolean;
+  /** The lead answered the task in Chat (a direct answer); a new message reopens it. */
+  answeredInChat?: boolean;
   /**
    * The current plan's revision: its number (the revision cap counts it) and the decision that
    * made it (a turn checks its proposal is still current). The revision history itself has one
@@ -347,6 +348,12 @@ export class WorkflowStore {
     // Saved before baselines existed; in-place tasks then always started from a clean folder.
     // Saved before helper agents existed.
     state.helpers ??= [];
+    // Saved when only a question about attachments could be answered in Chat.
+    const old = state as WorkflowState & { documentAnswered?: boolean };
+    if (old.documentAnswered !== undefined) {
+      if (old.documentAnswered) state.answeredInChat = true;
+      delete old.documentAnswered;
+    }
     // Saved before worker fallback existed.
     for (const worker of state.workers) {
       worker.agentSwitches ??= [];
@@ -624,7 +631,7 @@ export class WorkflowStore {
         );
       if (
         state.completion?.status !== "accepted" &&
-        !(state.documentAnswered && decision.action === "reply")
+        !(state.answeredInChat && decision.action === "reply")
       )
         this.phase(
           taskId,

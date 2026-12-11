@@ -60,15 +60,3 @@ export function checkRequest(
     );
   return parts;
 }
-
-export type PartState = "planned" | "running" | "done" | "blocked" | "not_done";
-
-/** How far a part is, from its steps (blocked: a step failed or is blocked). */
-export function partState(part: RequestPart, plan: LeadStep[]): PartState {
-  if (part.notDoneMessageId) return "not_done";
-  const steps = plan.filter((step) => part.steps.includes(step.id));
-  if (steps.some((step) => step.status === "failed" || step.status === "blocked")) return "blocked";
-  if (steps.length && steps.every((step) => step.status === "completed")) return "done";
-  if (steps.some((step) => step.status !== "pending")) return "running";
-  return "planned";
-}

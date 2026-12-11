@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { RuntimeAdapterContext } from "@kith/adapter-contract";
 import {
   type AccessSubject,
@@ -16,7 +16,7 @@ import {
   StructuredWorkerReportSchema,
   siteLabel,
 } from "@kith/contracts";
-import { pageCommandInput, TASK_PAGE_NOTE, type TaskPageCaller } from "../pages/task-pages.js";
+import { TASK_PAGE_NOTE, type TaskPageCaller } from "../pages/task-pages.js";
 import { hostMatches, jobSiteDecision } from "../sandbox/host-rules.js";
 import { readJob, startJob } from "../sandbox/jobs.js";
 import { wallReads } from "../sandbox/sandbox-manager.js";
@@ -27,14 +27,15 @@ import {
   SESSION_ENDED,
   taskAccess,
 } from "../sandbox/session-preparation.js";
+import { cleanLegacyTaskFiles } from "../services/legacy-task-files.js";
 import {
   attachmentVision,
   type DocumentImage,
-  READ_ATTACHMENT_FORMAT,
   readAttachmentCommand,
   SessionAttachments,
 } from "../services/session-attachments.js";
 import { SkillsService } from "../services/skills-service.js";
+import { taskPageDraftsDir } from "../services/task-files.js";
 import { recordActivity } from "../services/transcript-service.js";
 import { separatedText } from "../util/separated-text.js";
 import { criteriaPrompt, parseCriteria } from "./acceptance-criteria.js";
@@ -46,6 +47,16 @@ import {
   isOwnedReadRequest,
   openCommandBridge,
 } from "./command-bridge.js";
+import {
+  availableRequests,
+  classifyCommand,
+  listedRequests,
+  NOT_UNDERSTOOD_LIMIT,
+  notUnderstood,
+  request,
+  requestsForTool,
+  requestsSection,
+} from "./command-requests.js";
 import type { Execution, TaskCoordinator } from "./coordinator.js";
 import {
   HELPER_COLLECT_FIRST,
@@ -54,7 +65,6 @@ import {
   helperCommand,
   helperInstructions,
   helperOutstanding,
-  isHelperCommand,
   knownAnswers,
   leadAsker,
   performHelper,
@@ -135,7 +145,17 @@ const REPORT_FORMAT = `{"outcome":"done|partial|failed|blocked","summary":"what 
 
 // How a Kith job works, as facts the agent can act on (one place: jobs.ts and job-host.ts do it).
 const JOB_NOTE =
-  'Long commands run as Kith jobs. For a command that may take longer than a few minutes (training, a long build or download), send {"job":{"command":"<shell command>","name":"<short name>"}} the same way as your report, then end your turn. Kith runs it in your sandbox for as long as it takes, with the task\'s permissions as they are at each moment. The user watches what it prints, live, and Kith keeps it as the job\'s log. A new website it reaches is asked of the user while it runs; a folder or file it may not use fails as in your own commands. Kith wakes you when it ends, with its exit code, the end of the log and the log\'s path; then check the result and report. A job can be stopped by the user, a crash or a restart, so a long job should be able to continue from where it was. While it runs, Kith wakes you now and then to check it: if it is stuck, stop it with {"job_stop":"<id>"} and start it again; if it is fine, end your turn.';
+  'Long commands run as Kith jobs. For a command that may take longer than a few minutes (training, a long build or download), send {"kind":"job","command":"<shell command>","name":"<short name>"} the same way as your report, then end your turn. Kith runs it in your sandbox for as long as it takes, with the task\'s permissions as they are at each moment. The user watches what it prints, live, and Kith keeps it as the job\'s log. A new website it reaches is asked of the user while it runs; a folder or file it may not use fails as in your own commands. Kith wakes you when it ends, with its exit code, the end of the log and the log\'s path; then check the result and report. A job can be stopped by the user, a crash or a restart, so a long job should be able to continue from where it was. While it runs, Kith wakes you now and then to check it: if it is stuck, stop it with {"kind":"job_stop","id":"<id>"} and start it again; if it is fine, end your turn.';
+/**
+ * The key of an agent's page drafts folder: "lead" for every session in the task's own folder,
+ * and one per worker assignment (its id is the lead's text, so a hash of it).
+ */
+function draftsAgent(workerId: string | undefined): string {
+  return workerId
+    ? `w-${createHash("sha256").update(workerId).digest("hex").slice(0, 16)}`
+    : "lead";
+}
+
 export async function performSession(host: TaskCoordinator, execution: Execution): Promise<void> {
   const { taskId, generation, role, workerId } = execution;
   if (role === "integration") {
@@ -220,16 +240,28 @@ export async function performSession(host: TaskCoordinator, execution: Execution
   // The user's own checkout (an in-place task): its Git config is never changed.
   const inPlace = state.workspace!.kind === "project" && cwd === state.workspace!.path;
   // The lead plans and reviews with its skills; the lead doing a step, and workers, work with
-  // the worker skills. Each session's folder holds only its role's skills, and its prompt lists
-  // just those. In the user's checkout the copies are this session's, removed when it ends.
+  // the worker skills. Kith's copies are in its data folder, never in the task's folder: the
+  // session reads its role's folder and its prompt lists just those skills, by full path.
   const skillRole = role === "supervisor" ? "lead" : "worker";
+  const roleSkills = host.skills.provisionTask(taskId, skillRole);
   const skills = SkillsService.promptSection(
-    await host.skills.provisionTask(taskId, cwd, skillRole, { inPlace, owner: execution.id }),
+    roleSkills,
     skillRole === "lead" ? "planning" : "doing",
   );
-  // `.kith/` (task pages) out of Git from the start: a page written and never submitted, or
-  // refused, is not picked up by the agent's own `git add -A`.
-  await host.taskPages?.keepOutOfGitAtStart(cwd, inPlace);
+  // Where this agent writes its page drafts, in Kith's data folder: the lead (and a step done in
+  // the task's own folder) shares one, each worker has its own, as each had its own folder.
+  const drafts = taskPageDraftsDir(host.config.dataDir, taskId, draftsAgent(workerId ?? undefined));
+  mkdirSync(drafts, { recursive: true, mode: 0o700 });
+  // What an earlier Kith wrote into this folder (skill copies, `.kith/`, exclude lines) goes.
+  try {
+    await cleanLegacyTaskFiles(cwd, { inPlace, drafts });
+  } catch (error) {
+    host.core.database.log.warn("Could not take an earlier Kith's files out of the task's folder", {
+      taskId,
+      folder: cwd,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   // A step that brings in another branch: Kith starts the merge itself, so the agent never
   // needs Git permissions (a sandboxed agent cannot write the repository's Git metadata).
   const mergeStep =
@@ -437,7 +469,15 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     .join("\n");
   // Codex gets the command channel as a native tool (its sandbox blocks the socket). The tool
   // is registered when a thread starts, so threads from before it existed start fresh.
-  const adapter = host.adapter(selection);
+  // Below Full access the CLI runs in Kith's agent home, not the user's own folder.
+  const agentHome = host.agentHome(selection, limits.taskLevel);
+  let adapter: ReturnType<typeof host.adapter>;
+  try {
+    adapter = host.adapter(selection, agentHome);
+  } catch (error) {
+    if (agentHome) host.syncAgentHome(agentHome);
+    throw error;
+  }
   const nativeTool = adapter.supportsCommandTool === true;
   // A schema-constrained final message is a decision. applyDecision writes its readable
   // reply in the same transaction as the accepted command.
@@ -739,6 +779,8 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       raw: JSON.stringify(raw ?? null).slice(0, 4000),
     });
   let commandAttempts = 0;
+  /** Objects this turn that Kith did not understand (not counted against the answer). */
+  let notUnderstoodCount = 0;
   let acceptedInput: string | null = null;
   /** Helper questions this session asks and reads during its turn; its questions run in its workspace. */
   const helperCaller: HelperCaller = {
@@ -854,7 +896,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       return {
         accepted: true,
         jobId: id,
-        instruction: `Job ${id} is running. End your turn now and say you are waiting for job ${id}; don't poll it or sleep. Kith wakes you in this conversation with its exit code and the end of its output when it finishes. You can check it any time with {"job_status":"${id}"}.`,
+        instruction: `Job ${id} is running. End your turn now and say you are waiting for job ${id}; don't poll it or sleep. Kith wakes you in this conversation with its exit code and the end of its output when it finishes. You can check it any time with {"kind":"job_status","id":"${id}"}.`,
       };
     };
     /** A job's state and the end of its output. */
@@ -888,32 +930,73 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       (host.workflows.get(taskId)!.jobs ?? []).find(
         (entry) => entry.workerId === jobOwner && entry.state === "running",
       );
+    // The requests this session may send beside its answer (`command-requests.ts`).
+    const requestContext = {
+      doesStep: role !== "supervisor",
+      jobs: role !== "supervisor" && !!jobOwner,
+      attachments: !!attachmentView,
+      helpers: policy.helpersEnabled,
+      helperAnswers: !!knownAnswers(host.workflows.get(taskId)!),
+      pages: !!host.taskPages,
+    };
+    const available = availableRequests(requestContext);
+    const listed = listedRequests(requestContext);
+    const answerForm =
+      role === "supervisor"
+        ? 'decision: {"id":"<unique id>","action":"<action>","reason":"<why>", and the action\'s fields}'
+        : `report: ${REPORT_FORMAT}`;
     bridge = await openCommandBridge(async (input) => {
       if (!host.current(execution) || restart)
         throw new CommandError("STALE_EXECUTION", "This execution was stopped or replaced.");
-      const read = readAttachmentCommand(input);
-      if (read) {
-        if (!attachmentView)
-          throw new CommandError("NOT_READY", "This session has no attachments.");
-        return attachmentView.read(read.attachmentId, read.page, read.view, vision, read.endPage);
+      // What was sent: a request beside the turn, the turn's answer, or neither.
+      const sent = classifyCommand(input, role === "supervisor" ? "action" : "outcome");
+      if (sent.type === "not_understood") {
+        const problem = notUnderstood(sent.nearMiss, answerForm, listed);
+        host.event(taskId, "command_not_understood", {
+          role,
+          problem,
+          raw: JSON.stringify(input ?? null).slice(0, 4000),
+        });
+        if (++notUnderstoodCount > NOT_UNDERSTOOD_LIMIT) {
+          lastCommandError = `Kith did not understand ${NOT_UNDERSTOOD_LIMIT} objects this turn. End this turn.`;
+          throw new CommandError("LIMIT_REACHED", lastCommandError);
+        }
+        lastCommandError = problem;
+        throw new CommandError("INVALID_COMMAND", problem);
       }
-      // Helper agents run beside the turn: it is neither the turn's decision nor a correction.
-      if (isHelperCommand(input)) return helperCommand(host, execution, helperCaller, input);
-      // Long jobs run beside the turn too: starting one or checking it is not the report.
-      const job = jobCommandInput(input);
-      if (job) {
-        if (role === "supervisor" || !jobOwner)
-          throw new CommandError("NOT_READY", "Only a session doing a step can start a job.");
-        if (job.kind === "start") return startWorkerJob(job.command, job.name);
-        return job.kind === "stop" ? stopOwnJob(job.id) : jobStatus(job.id);
-      }
-      // Pages beside the turn too: asking for the page instructions, previewing or submitting a
-      // page is neither the turn's decision nor its report.
-      const page = pageCommandInput(input);
-      if (page) {
-        if (!host.taskPages) throw new CommandError("NOT_READY", "Pages are not available.");
-        if (page.kind === "instructions")
-          return { instructions: await host.taskPages.instructions(task, cwd, inPlace) };
+      if (sent.type === "request") {
+        // Requests run beside the turn: none is the turn's decision or report, or a correction.
+        const { name, command } = sent;
+        const { kind: _kind, ...fields } = command;
+        // Helper commands answer for themselves (reading answers stays open with helpers off).
+        if (name === "ask_helpers" || name === "helper_answers")
+          return helperCommand(host, execution, helperCaller, command);
+        if (!available.includes(name))
+          throw new CommandError(
+            "NOT_READY",
+            name === "read_attachment"
+              ? "This session has no attachments."
+              : name.startsWith("job")
+                ? "Only a session doing a step can start or check a job."
+                : "Pages are not available.",
+          );
+        if (name === "read_attachment") {
+          const read = readAttachmentCommand(command)!;
+          return attachmentView!.read(
+            read.attachmentId,
+            read.page,
+            read.view,
+            vision,
+            read.endPage,
+          );
+        }
+        if (name === "job" || name === "job_status" || name === "job_stop") {
+          const job = jobRequest(name, fields);
+          if (job.kind === "start") return startWorkerJob(job.command, job.name);
+          return job.kind === "stop" ? stopOwnJob(job.id) : jobStatus(job.id);
+        }
+        const pages = host.taskPages!;
+        if (name === "page_instructions") return { instructions: pages.instructions(task, drafts) };
         const caller: TaskPageCaller = {
           taskId,
           projectId: task.projectId,
@@ -923,14 +1006,13 @@ export async function performSession(host: TaskCoordinator, execution: Execution
             : role === "implementation"
               ? (host.workflows.get(taskId)!.stepId ?? null)
               : null,
-          sessionDir: cwd,
-          inPlace,
+          drafts,
           runtime: selection.runtime,
           model: selection.model ?? "",
           reasoning: selection.reasoningEffort ?? null,
         };
-        if (page.kind === "preview") return host.taskPages.previewTaskPage(caller, page.input);
-        return host.taskPages.submitTaskPage(caller, page.input);
+        if (name === "preview_page") return pages.previewTaskPage(caller, fields);
+        return pages.submitTaskPage(caller, fields);
       }
       if (pendingDocumentImages.size)
         throw new CommandError(
@@ -1115,7 +1197,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       commandApplied = true;
     };
     /** Kith's private temp folder for this session, once its sandbox exists: part of the task. */
-    let scratch: string[] = [];
+    let scratch: string[] = limits.readOnly ? [] : [drafts];
     /** Folders this session may read besides the task: allowed for the task, or once. */
     // The task's own folders in Kith's data folder (its copy, workers' folders, jobs' logs): Kith
     // points agents there, so every agent of the task may read them. Its own folder is excluded.
@@ -1419,7 +1501,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     const saveRule = (rule: PermissionRule) =>
       host.repos.addPermissionRule(project.id, normalizeRule(rule, host.config.dataDir));
     // Each session previews its page files afresh (the limit is per turn, as its message says).
-    host.taskPages?.resetPreviews(taskId, cwd);
+    host.taskPages?.resetPreviews(taskId, drafts);
     // Kith's copies of the page skills (filled by page_instructions): made now, at each session,
     // so the sandbox can open the folder for reading (never writable by the session). Removed
     // when the task ends; a task started again gets it back here.
@@ -1435,6 +1517,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     })();
     // Ask and Workspace: the agent's CLI runs in Kith's sandbox, whatever its role (Full: none).
     const sandbox = await host.prepareSandbox({
+      ...(agentHome ? { agentHome } : {}),
       config: host.config,
       level: limits.taskLevel,
       runtime: selection.runtime,
@@ -1452,6 +1535,12 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       bridge: { endpoint: bridge.endpoint, directory: bridge.directory },
       ...(attachmentView ? { attachmentView: attachmentView.directory } : {}),
       ...(pageSkillsView ? { pageSkillsView } : {}),
+      kithReads: [
+        ...(roleSkills.folder ? [roleSkills.folder] : []),
+        // The saved versions of the task's pages: a lead reviews a worker's page there.
+        ...host.taskPagesMade(taskId).map((page) => dirname(page.file)),
+      ],
+      pageDrafts: drafts,
       taskGrants: host.workflows.get(taskId)!.sandboxGrants ?? [],
       folderGrants: host.workflows.get(taskId)!.folderGrants ?? [],
       folderReadGrants: readGrants(),
@@ -1490,7 +1579,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
         });
       },
     });
-    if (sandbox?.tmpDir) scratch = [sandbox.tmpDir];
+    if (sandbox?.tmpDir) scratch = [...scratch, sandbox.tmpDir];
     if (sandbox?.reads) wall = () => sandbox.reads?.();
     execution.handle = await host.runner.open(
       {
@@ -1513,12 +1602,12 @@ export async function performSession(host: TaskCoordinator, execution: Execution
               commandTool: {
                 name: "kith_command",
                 description:
-                  "Send a command to Kith, the orchestrator, as the `command` object: your answer for this turn (a supervisor decision, or an implementation or worker report), or one of Kith's other commands (jobs, helpers, page_instructions, preview_page, submit_page). " +
+                  "Send a command to Kith, the orchestrator, as the `command` object: your answer for this turn (a supervisor decision, or an implementation or worker report)" +
+                  (listed.length
+                    ? `, or one of these requests: ${requestsForTool(listed)}. `
+                    : ". ") +
                   "A decision or report changes the task at once: send only your real one, never a test or a placeholder. " +
-                  "It does not run shell commands or read files; use your own tools for those." +
-                  (attachmentView
-                    ? ` To read a page from a task PDF, call with ${READ_ATTACHMENT_FORMAT}.`
-                    : ""),
+                  "It does not run shell commands or read files; use your own tools for those.",
                 call: async (command: unknown) => {
                   const reply = await bridge!.call(command);
                   const output = attachmentView?.nativeReply(reply) ?? {
@@ -1829,9 +1918,11 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       role === "supervisor"
         ? "Send one command per turn with id (unique), action, reason and the action's fields; Kith supplies generation and revision. If Kith rejects it, correct it using its error. After Kith accepts it, end your turn. No command means the turn is incomplete."
         : "If Kith rejects your report, correct it using its error. After Kith accepts it, end your turn.";
+    const section = requestsSection(listed);
+    const requests = section ? `${section}\n` : "";
     const commandInstructions = nativeTool
-      ? `\nKith command channel: call the kith_command tool with ONE JSON object as its \`command\` argument. Do not use a shell command to reach Kith. ${reportRules}\n`
-      : `\nKith command channel: run ${bridge.invocation} with ONE JSON object on stdin, using exactly this shell form: ${bridge.invocation} <<'KITH_COMMAND'\n{...one JSON object...}\nKITH_COMMAND\nThe quoted delimiter prevents shell expansion. Do not append other shell commands. This exact control invocation is permitted and needs no extra permissions. ${reportRules}\n`;
+      ? `\nKith command channel: call the kith_command tool with ONE JSON object as its \`command\` argument. Do not use a shell command to reach Kith. ${reportRules}\n${requests}`
+      : `\nKith command channel: run ${bridge.invocation} with ONE JSON object on stdin, using exactly this shell form: ${bridge.invocation} <<'KITH_COMMAND'\n{...one JSON object...}\nKITH_COMMAND\nThe quoted delimiter prevents shell expansion. Do not append other shell commands. This exact control invocation is permitted and needs no extra permissions. ${reportRules}\n${requests}`;
     // Providers that enforce an output schema answer as their final message, constrained to
     // the actions valid in the current stage. The answer goes through the same handler.
     const answerSchema = schemaAnswer
@@ -1843,10 +1934,10 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       : undefined;
     // Output-schema leads send only helper commands through the channel: no report rules.
     const helperChannel = nativeTool
-      ? "Helper commands are the one exception: send ask_helpers and helper_answers by calling the kith_command tool with the JSON object as its `command` argument. Your answer is still your final message."
-      : `Helper commands are the one exception: send ask_helpers and helper_answers by running ${bridge.invocation} with the JSON object on stdin, using exactly this shell form: ${bridge.invocation} <<'KITH_COMMAND'\n{...one JSON object...}\nKITH_COMMAND\nThis exact invocation is permitted. Your answer is still your final message.`;
+      ? `Requests are the one exception: send them by calling the kith_command tool with the JSON object as its \`command\` argument. Your answer is still your final message.\n${requests}`
+      : `Requests are the one exception: send them by running ${bridge.invocation} with the JSON object on stdin, using exactly this shell form: ${bridge.invocation} <<'KITH_COMMAND'\n{...one JSON object...}\nKITH_COMMAND\nThis exact invocation is permitted. Your answer is still your final message.\n${requests}`;
     const answerInstructions = schemaAnswer
-      ? `\nAnswer format: your final message is your answer to Kith, as one JSON object in the required format (Kith enforces it; only the valid actions are accepted). Set unused fields to null. Do not use a tool or shell command to reach Kith for your answer. Inspect first, then answer.\n${helper ? `${helperChannel}\n` : ""}`
+      ? `\nAnswer format: your final message is your answer to Kith, as one JSON object in the required format (Kith enforces it; only the valid actions are accepted). Set unused fields to null. Do not use a tool or shell command to reach Kith for your answer. Inspect first, then answer.\n${requests ? helperChannel : ""}`
       : commandInstructions;
     const attachmentInstructions =
       attachmentView?.instructions(
@@ -2501,15 +2592,8 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     host.repos.markInteractionsStale(attemptId);
     if (execution.handle) await host.runner.close(execution.handle);
     await attachmentView?.close();
-    // The user's checkout keeps no skill copies once the session is over (done, cancelled,
-    // failed or paused): the next session in it puts fresh ones there.
-    if (inPlace)
-      try {
-        await host.skills.removeSkillCopies(cwd, execution.id);
-      } catch {
-        // A copy that could not be removed is replaced by the next session.
-      }
-    if (host.core.get(taskId)?.phase === "done" && host.workflows.get(taskId)?.documentAnswered)
+    if (agentHome) host.syncAgentHome(agentHome);
+    if (host.core.get(taskId)?.phase === "done" && host.workflows.get(taskId)?.answeredInChat)
       host.workflows.release(`checkout:${taskId}`);
     if (!host.current(execution))
       host.repos.updateAttempt(attemptId, {
@@ -2709,25 +2793,21 @@ export function sessionCanRead(
   });
 }
 
-/**
- * A worker's job command: `{"job":{"command":"…","name":"…"}}`, `{"job_status":"<id>"}` or
- * `{"job_stop":"<id>"}`.
- */
-export function jobCommandInput(
-  input: unknown,
+/** A job request's fields (`command-requests.ts`), checked. */
+export function jobRequest(
+  name: "job" | "job_status" | "job_stop",
+  fields: Record<string, unknown>,
 ):
   | { kind: "start"; command: string; name: string }
   | { kind: "status"; id: string }
-  | { kind: "stop"; id: string }
-  | null {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const value = input as Record<string, unknown>;
-  if (typeof value.job_status === "string") return { kind: "status", id: value.job_status };
-  if (typeof value.job_stop === "string") return { kind: "stop", id: value.job_stop };
-  const job = value.job;
-  if (!job || typeof job !== "object") return null;
-  const { command, name } = job as Record<string, unknown>;
+  | { kind: "stop"; id: string } {
+  if (name !== "job") {
+    if (typeof fields.id !== "string" || !fields.id)
+      throw new CommandError("INVALID_COMMAND", `Send it as ${request(name).example}.`);
+    return { kind: name === "job_stop" ? "stop" : "status", id: fields.id };
+  }
+  const { command, name: title } = fields;
   if (typeof command !== "string" || !command.trim())
-    throw new CommandError("INVALID_COMMAND", 'A job needs a command: {"job":{"command":"…"}}.');
-  return { kind: "start", command, name: typeof name === "string" ? name.slice(0, 80) : "" };
+    throw new CommandError("INVALID_COMMAND", `A job needs a command: ${request("job").example}.`);
+  return { kind: "start", command, name: typeof title === "string" ? title.slice(0, 80) : "" };
 }
