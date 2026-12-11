@@ -323,14 +323,18 @@ describe("agent homes (Codex)", () => {
       expect(readdirSync(path.join(home.root, folder))).toEqual([]);
   });
 
-  it("large add-on folders cost no space: files are hard links of yours on the same disk", () => {
-    mkdirSync(path.join(real, "plugins", "cache", "p"), { recursive: true });
-    writeFileSync(path.join(real, "plugins", "cache", "p", "big.bin"), Buffer.alloc(1024 * 1024));
-    const { home } = prepare();
-    const copy = statSync(path.join(home.root, "plugins", "cache", "p", "big.bin"));
-    expect(copy.ino).toBe(statSync(path.join(real, "plugins", "cache", "p", "big.bin")).ino);
-    expect(lstatSync(path.join(home.root, "plugins")).isSymbolicLink()).toBe(false);
-  });
+  // Linux only: on macOS Kith copies (the next test).
+  it.skipIf(process.platform === "darwin")(
+    "large add-on folders cost no space: files are hard links of yours on the same disk",
+    () => {
+      mkdirSync(path.join(real, "plugins", "cache", "p"), { recursive: true });
+      writeFileSync(path.join(real, "plugins", "cache", "p", "big.bin"), Buffer.alloc(1024 * 1024));
+      const { home } = prepare();
+      const copy = statSync(path.join(home.root, "plugins", "cache", "p", "big.bin"));
+      expect(copy.ino).toBe(statSync(path.join(real, "plugins", "cache", "p", "big.bin")).ino);
+      expect(lstatSync(path.join(home.root, "plugins")).isSymbolicLink()).toBe(false);
+    },
+  );
 
   it("macOS: copies, never hard links (its sandbox makes no promise for a second name of a file)", () => {
     mkdirSync(path.join(real, "plugins", "p"), { recursive: true });
