@@ -168,6 +168,17 @@ export type CompletionResult =
       approval?: { at: string; source: "review" | "chat"; messageId?: string };
     };
 
+/** The fingerprint of a task in the folder. A constant means "no change can be detected":
+ * every change guard compares equal and passes without running Git. */
+export const PLAIN_FINGERPRINT = "plain";
+
+/** Whether a task works in the project folder (design: 2026-12-15-folder-first-tasks): agents
+ * edit the files there, using Git where they find a repository, and Kith runs no Git for it —
+ * no snapshot, commit, diff, merge or undo — whether the folder is a repository or not. */
+export function isPlain(workspace: { kind: "isolated" | "project" } | null | undefined): boolean {
+  return workspace?.kind === "project";
+}
+
 export interface WorkflowState {
   version: 2;
   /**

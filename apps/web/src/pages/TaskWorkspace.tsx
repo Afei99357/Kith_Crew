@@ -21,9 +21,8 @@ import {
   ApiError,
   api,
   type ChatMessage,
-  type CommitPreview,
   errorMessage,
-  type InPlaceReview,
+  type FolderStatus,
   type LeadContext,
   type ProducedChoice,
   type ProducedPlacement,
@@ -512,7 +511,8 @@ export function TaskWorkspace({
   const planNeed = lead?.needs?.find((item) => item.kind === "plan");
   const approvalPending = planNeed ? planNeed.id.slice("plan:".length) : null;
   const inPlace = lead?.workflow?.workspace?.kind === "project";
-  // An in-place task is done when its changes are kept; there was no merge.
+  // A task in the project folder is done when the user says so: Kith keeps no copy, commits
+  // nothing and merges nothing there.
 
   const answeredInChat = Boolean(
     lead?.workflow?.answeredInChat && task.status === "done" && !task.archivedAt,
@@ -1807,7 +1807,7 @@ export function TaskWorkspace({
                               meta={task.lastResultSummary ?? meta}
                             />
                           ) : (
-                            <InPlaceReviewControls
+                            <FolderReviewControls
                               taskId={task.id}
                               revision={lead?.run.revision ?? 0}
                               meta={meta}
@@ -1818,12 +1818,10 @@ export function TaskWorkspace({
                                 task.status === "awaiting_review" &&
                                 Boolean(lead?.workflow?.reviewReady)
                               }
-                              canDiscard={!busy && !active}
-                              keep={async (commit) => {
-                                if (lead) await api.keepLead(task.id, lead, commit);
+                              keep={async () => {
+                                if (lead) await api.keepLead(task.id, lead);
                               }}
                               onKept={() => void act(async () => undefined)}
-                              onDiscard={() => void act(() => api.discardLead(task.id))}
                             />
                           );
                         const mergeable = ["awaiting_review", "merge_conflict"].includes(
@@ -2372,43 +2370,35 @@ function CheckRunCard({ run, where }: { run: VerificationRun; where: string }) {
   );
 }
 
-/** Approve / Discard for a task that worked directly in the project folder. Approving always
- * works; a note says when the folder changed after the checks. "Approve & commit" first shows
- * exactly what will be committed; Discard first shows which files it will put back, delete or
- * bring back, both as the server computes them. */
-function InPlaceReviewControls({
+/** Review of a task that worked in the project folder: Kith keeps no copy of the folder, so
+ * it lists what each Git repository there reports now (the user's own changes included) and
+ * the task ends with Done; nothing is committed or undone by Kith. */
+function FolderReviewControls({
   taskId,
   revision,
   meta,
   requestChanges,
   canKeep,
-  canDiscard,
   keep,
   onKept,
-  onDiscard,
 }: {
   taskId: string;
   revision: number;
   meta: ReactNode;
   requestChanges: ReviewDecision | null;
   canKeep: boolean;
-  canDiscard: boolean;
-  keep: (commit?: {
-    message: string;
-    choices: Record<string, "include" | "leave">;
-  }) => Promise<void>;
+  keep: () => Promise<void>;
   onKept: () => void;
-  onDiscard: () => void;
 }) {
-  const [committing, setCommitting] = useState(false);
   const [keepError, setKeepError] = useState<string | null>(null);
   const [keeping, setKeeping] = useState(false);
-  const approve = async (commit?: Parameters<typeof keep>[0]) => {
+  const [status, setStatus] = useState<FolderStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const done = async () => {
     setKeeping(true);
     setKeepError(null);
     try {
-      await keep(commit);
-      setCommitting(false);
+      await keep();
       onKept();
     } catch (caught) {
       setKeepError(errorMessage(caught));
@@ -2416,129 +2406,67 @@ function InPlaceReviewControls({
       setKeeping(false);
     }
   };
-  const [review, setReview] = useState<InPlaceReview | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      const next = await api.inPlaceReview(taskId);
-      setReview(next);
-      setError(null);
-      return next;
-    } catch (caught) {
-      setError(errorMessage(caught));
-      return null;
-    }
-  }, [taskId]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: reload when the review revision changes
   useEffect(() => {
-    void load();
-  }, [load, revision]);
-  const discard = review?.discard;
-  const total = discard
-    ? discard.restore.length + discard.bringBack.length + discard.remove.length
-    : 0;
+    api.folderStatus(taskId).then(
+      (next) => {
+        setStatus(next);
+        setError(null);
+      },
+      (caught) => setError(errorMessage(caught)),
+    );
+  }, [taskId, revision]);
   return (
     <div className="stack">
-      {review?.changedSinceChecks ? (
-        <p className="warn-text" role="status">
-          Your folder changed after Kith's checks, so their result may not match the current files.
-        </p>
-      ) : null}
       <ReviewDecisionBar
-        headline="These changes are already in your project folder."
+        headline="The changes are in your project folder. Kith keeps no copy: use Git there to see or undo them."
         meta={meta}
-        discard={{
-          label: "Discard changes",
-          tip: "Puts your folder back to how it was before the task.",
-          disabled: !canDiscard,
-          onClick: () => {
-            setConfirming(true);
-            void load();
-          },
-        }}
         requestChanges={requestChanges}
-        secondary={{
-          label: "Approve without committing",
-          tip: "Keeps the changes in your folder, uncommitted.",
-          disabled: !canKeep || keeping,
-          onClick: () => void approve(),
-        }}
         primary={{
-          label: "Approve & commit",
-          tip: "Commits only the task's changes. Your own uncommitted work stays as it is.",
+          label: "Done",
+          tip: "Finishes the task. The files stay as they are; Kith commits nothing.",
           disabled: !canKeep || keeping,
-          onClick: () => {
-            setKeepError(null);
-            setCommitting(true);
-          },
+          onClick: () => void done(),
         }}
       />
-      {keepError && !committing ? <ErrorText error={keepError} /> : null}
-      {committing ? (
-        <CommitDialog
-          taskId={taskId}
-          busy={keeping}
-          canKeep={canKeep}
-          error={keepError}
-          onCommit={(commit) => void approve(commit)}
-          onClose={() => setCommitting(false)}
-        />
-      ) : null}
-      {confirming ? (
-        <Modal title="Discard this task's changes?" onClose={() => setConfirming(false)} wide>
-          <div className="stack">
-            {error ? <ErrorText error={error} /> : null}
-            {!discard ? (
-              <p className="muted">Working out what will change…</p>
-            ) : (
-              <>
-                {total === 0 ? (
-                  <p>
-                    Your folder already matches how it was before the task; nothing will change.
-                  </p>
-                ) : null}
-                <PathList
-                  title="Put back to how they were before the task"
-                  paths={discard.restore}
-                />
-                <PathList
-                  title="New since the task started, will be deleted"
-                  paths={discard.remove}
-                />
-                <PathList
-                  title="Removed since the task started, will be brought back"
-                  paths={discard.bringBack}
-                />
-                <p className="small">
-                  Any edits you made yourself to these files after the task started will also be
-                  lost. Your other files are not touched.
-                </p>
-                <p className="small">
-                  <strong>This can't be undone.</strong>
-                </p>
-              </>
-            )}
-            <div className="row wrap">
-              <button
-                type="button"
-                className="danger"
-                disabled={!discard || !canDiscard}
-                onClick={() => {
-                  setConfirming(false);
-                  onDiscard();
-                }}
-              >
-                {total === 1 ? "Discard 1 change" : `Discard ${total} changes`}
-              </button>
-              <button type="button" className="ghost" onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
+      {keepError ? <ErrorText error={keepError} /> : null}
+      {error ? <ErrorText error={error} /> : null}
+      {status ? <FolderStatusList status={status} /> : null}
     </div>
+  );
+}
+
+/** What each repository in the folder reports, in a line each. */
+function FolderStatusList({ status }: { status: FolderStatus }) {
+  if (status.gitMissing)
+    return <p className="muted small">Git isn't installed, so Kith can't list what changed.</p>;
+  const count = (n: number, what: string) => `${n} ${what}`;
+  return (
+    <section className="small">
+      {status.repositories.length ? (
+        <ul className="discard-list">
+          {status.repositories.map((repo) => (
+            <li key={repo.path}>
+              <code>{repo.path === "." ? "This folder" : repo.path}</code>
+              {": "}
+              {repo.changed || repo.untracked
+                ? [
+                    repo.changed ? count(repo.changed, "changed") : null,
+                    repo.untracked ? count(repo.untracked, "new") : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
+                : "no changes"}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="muted">
+        {status.repositories.length
+          ? "Files outside these repositories are not tracked by Git."
+          : "This folder holds no Git repository, so nothing tracks what changed."}
+      </p>
+    </section>
   );
 }
 
@@ -2600,175 +2528,5 @@ function DiscardWorktreeDialog({
         </div>
       </div>
     </Modal>
-  );
-}
-
-/** Confirms "Approve & commit": the branch, what will be committed (a file the user had
- * already changed commits only the task's edits), what stays uncommitted, a choice per file whose
- * edits could not be separated, and the message. */
-function CommitDialog({
-  taskId,
-  busy,
-  canKeep,
-  error,
-  onCommit,
-  onClose,
-}: {
-  taskId: string;
-  busy: boolean;
-  canKeep: boolean;
-  error: string | null;
-  onCommit: (commit: { message: string; choices: Record<string, "include" | "leave"> }) => void;
-  onClose: () => void;
-}) {
-  const [preview, setPreview] = useState<CommitPreview | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
-  const [choices, setChoices] = useState<Record<string, "include" | "leave">>({});
-  useEffect(() => {
-    api.commitPreview(taskId).then(
-      (next) => {
-        setPreview(next);
-        setMessage(next.message);
-      },
-      (caught) => setLoadError(errorMessage(caught)),
-    );
-  }, [taskId]);
-  const count = preview
-    ? preview.files.length +
-      preview.conflicts.filter((file) => choices[file.path] === "include").length
-    : 0;
-  const undecided = preview?.conflicts.some((file) => !choices[file.path]) ?? true;
-  return (
-    <Modal title="Approve and commit this task's changes?" onClose={onClose} wide>
-      <div className="stack">
-        {loadError ? <ErrorText error={loadError} /> : null}
-        {error ? <pre className="error-text small commit-error">{error}</pre> : null}
-        {!preview ? (
-          loadError ? null : (
-            <p className="muted">Working out what will be committed…</p>
-          )
-        ) : (
-          <>
-            {preview.blocked ? (
-              <p className="warn-text" role="alert">
-                {preview.blocked}
-              </p>
-            ) : (
-              <p>
-                Commits to branch <strong>{preview.branch}</strong>.
-              </p>
-            )}
-            {preview.files.length || preview.conflicts.length ? null : (
-              <p>The task left nothing to commit; approving just finishes it.</p>
-            )}
-            {preview.files.length ? (
-              <section>
-                <h3 className="small">Will be committed ({preview.files.length})</h3>
-                <ul className="discard-list">
-                  {preview.files.map((file) => (
-                    <li key={file.path}>
-                      <code>{file.path}</code>
-                      {file.deleted ? <span className="muted small"> · deleted</span> : null}
-                      {file.mixed ? (
-                        <span className="muted small">
-                          {" "}
-                          · only the task's edits; your own edits stay uncommitted
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {preview.conflicts.length ? (
-              <section>
-                <h3 className="small">
-                  You had changed these files too, and the task's edits can't be separated from
-                  yours
-                </h3>
-                <ul className="discard-list">
-                  {preview.conflicts.map((file) => (
-                    <li key={file.path} className="row wrap">
-                      <code>{file.path}</code>
-                      {(["include", "leave"] as const).map((choice) => (
-                        <label key={choice} className="small">
-                          <input
-                            type="radio"
-                            name={`choice-${file.path}`}
-                            checked={choices[file.path] === choice}
-                            onChange={() => setChoices({ ...choices, [file.path]: choice })}
-                          />{" "}
-                          {choice === "include"
-                            ? "Include my own edits too"
-                            : "Leave this file out"}
-                        </label>
-                      ))}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            <PathList title="Stays uncommitted (your own changes)" paths={preview.uncommitted} />
-            <label className="field">
-              <span>Commit message</span>
-              <textarea
-                rows={3}
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-              />
-            </label>
-          </>
-        )}
-        <div className="row wrap">
-          <button
-            type="button"
-            className="primary"
-            disabled={
-              busy ||
-              !canKeep ||
-              !preview ||
-              Boolean(preview.blocked) ||
-              undecided ||
-              !message.trim()
-            }
-            onClick={() => onCommit({ message, choices })}
-          >
-            {busy
-              ? "Committing…"
-              : count === 0
-                ? "Approve"
-                : count === 1
-                  ? "Approve & commit 1 file"
-                  : `Approve & commit ${count} files`}
-          </button>
-          <button type="button" className="ghost" onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function PathList({ title, paths }: { title: string; paths: string[] }) {
-  if (!paths.length) return null;
-  const shown = paths.slice(0, 20);
-  return (
-    <section>
-      <h3 className="small">
-        {title} ({paths.length})
-      </h3>
-      <ul className="discard-list">
-        {shown.map((path) => (
-          <li key={path}>
-            <code>{path}</code>
-          </li>
-        ))}
-        {paths.length > shown.length ? (
-          <li className="muted">and {paths.length - shown.length} more</li>
-        ) : null}
-      </ul>
-    </section>
   );
 }

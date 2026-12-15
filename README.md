@@ -71,7 +71,7 @@ A single agent in a terminal is good at one conversation. Kith adds what that do
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | **Node.js** | 22.18+ in the 22 line, or 23.6+ | 22.18+ in the 22 line, or 23.6+ | Not supported |
-| **Git** | 2.38+ | 2.38+ (Apple's Git from older Command Line Tools is too old: `brew install git`) | |
+| **Git** (only for isolated tasks) | 2.38+ | 2.38+ (Apple's Git from older Command Line Tools is too old: `brew install git`) | |
 | **Sandbox** | `bubblewrap`, `socat` and `ripgrep` | Built in (Seatbelt) | |
 | **Agent CLI** | At least one, signed in | At least one, signed in (Claude Code also needs a sign-in token on macOS: see below) | |
 
@@ -79,7 +79,8 @@ Kith uses Node's built-in SQLite, and its helper processes need type stripping, 
 default from these Node versions. On an older Node, `kithcrew` says so and stops.
 
 Kith checks each merge with `git merge-tree --write-tree`, which Git has had since 2.38. With an
-older Git, Kith says so and stops. Check yours with `git --version`.
+older Git (or none), Kith says so at startup: isolated tasks need one, but a task in the project
+folder runs no Git. Check yours with `git --version`.
 
 Install the sandbox tools on Linux:
 
@@ -221,12 +222,17 @@ You can also fill the form from elsewhere: **Import from ▾ → Linear issue…
 - **Worktree (recommended)**: its own Git worktree in Kith's data folder, starting from the
   branch or commit in **Starting from**. Your folder is untouched until you merge. The worktree
   holds only files Git tracks, so gitignored folders (for example `data/`) are not there.
-- **Directly in my project folder**: edits your real files, gitignored data included. Agents
-  don't commit here. Kith snapshots the folder first, so **Discard changes** puts it back exactly
-  as it was; **Approve & commit** commits only the task's changes (with your Git identity and
-  hooks), and **Approve without committing** keeps them in your folder, uncommitted. Only one
-  such task runs at a time, and workers need a worktree. Use it for jobs that change data rather
-  than code, and back the data up first.
+- **Directly in my project folder**: edits your real files, gitignored data included, the way
+  an agent CLI does on its own. Works in any folder: a Git repository, a folder without Git, or
+  a folder holding several repositories (one per client, say). Agents may use Git there to look
+  (status, diff, log) and commit only when the task asks. Kith keeps no copy of the folder and
+  commits nothing: review lists what each repository in the folder reports and ends with
+  **Done**; use Git there to see or undo the changes, or back the folder up first. Steps run one
+  at a time in the folder.
+
+An isolated workspace needs Git and a first commit; a project folder without them offers only
+the project folder (Projects → its Repository panel can initialize Git; your files stay as they
+are).
 
 **Following a task:**
 

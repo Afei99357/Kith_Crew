@@ -1,13 +1,4 @@
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TaskMessage } from "@kith/contracts";
 import { afterEach, describe, expect, it } from "vitest";
@@ -262,10 +253,11 @@ describe("complete supervisor workflows", () => {
     expect(ctx.app.repos.getWorktreeByTask(ctx.taskId)).toBeNull();
     expect(readFileSync(join(ctx.project.canonicalPath, "result.txt"), "utf8")).toContain("result");
     expect((await ctx.call(`/api/tasks/${ctx.taskId}/commit`, {})).status).not.toBe(200);
+    // Kith keeps no snapshot of the folder: it lists no changes of its own.
     const diff = (await (await fetch(`${ctx.origin}/api/tasks/${ctx.taskId}/diff`)).json()) as {
       files: Array<{ path: string }>;
     };
-    expect(diff.files.some((file: { path: string }) => file.path === "result.txt")).toBe(true);
+    expect(diff.files).toEqual([]);
   });
   it("serves task files with their full path, PDFs inline and other types sandboxed", async () => {
     const ctx = await fixture({}, { workspace: "project" });
@@ -540,121 +532,6 @@ describe("complete supervisor workflows", () => {
     expect(state.reviewReady).toBe(true);
     expect(count).toBe(2); // one merge per worker, no replay of the first
   });
-  it("works in a folder with uncommitted changes, reviews only its own and discards back to them", async () => {
-    const ctx = await fixture(
-      {
-        implement: (cwd) => {
-          appendFileSync(join(cwd, "notes.md"), "agent edit\n");
-          writeFileSync(join(cwd, "other.txt"), "agent version\n");
-          mkdirSync(join(cwd, "src"), { recursive: true });
-          writeFileSync(join(cwd, "src", "new.txt"), "agent file\n");
-          rmSync(join(cwd, "gone.txt"));
-        },
-      },
-      { workspace: "project" },
-    );
-    const folder = ctx.project.canonicalPath;
-    const git = ctx.app.coordinator.workspace.git;
-    writeFileSync(join(folder, ".gitignore"), "secret.log\n");
-    writeFileSync(join(folder, "notes.md"), "committed notes\n");
-    writeFileSync(join(folder, "other.txt"), "committed other\n");
-    writeFileSync(join(folder, "gone.txt"), "committed, deleted by the agent\n");
-    await git.runOrThrow(folder, ["add", "-A"]);
-    await git.runOrThrow(folder, ["commit", "-m", "Project files"]);
-    // The user's own uncommitted work: an edited tracked file, a new plan, an ignored file,
-    // and a staged change in their index.
-    appendFileSync(join(folder, "notes.md"), "user edit\n");
-    writeFileSync(join(folder, "plan.md"), "the user's plan\n");
-    writeFileSync(join(folder, "secret.log"), "ignored\n");
-    writeFileSync(join(folder, "README.md"), "staged by the user\n");
-    await git.runOrThrow(folder, ["add", "README.md"]);
-    const files = () =>
-      Object.fromEntries(
-        readdirSync(folder, { recursive: true, encoding: "utf8" })
-          .filter((path) => !path.startsWith(".git/") && path !== ".git")
-          .filter((path) => statSync(join(folder, path)).isFile())
-          .sort()
-          .map((path) => [path, readFileSync(join(folder, path), "utf8")]),
-      );
-    const before = files();
-    const status = await git.runOrThrow(folder, ["status", "--porcelain=v1"]);
-
-    await ctx.app.coordinator.start(ctx.taskId);
-    const state = await finished(ctx.app, ctx.taskId);
-    expect(state.blocker).toBeNull();
-    expect(state.reviewReady).toBe(true);
-    expect(state.workspace!.baselineSha).not.toBe(state.workspace!.baseSha);
-    // The task's skills were in the folder for its sessions only: none is left for the review.
-    expect(ctx.app.repos.getProject(ctx.project.id)!.skillDefaults.length).toBeGreaterThan(0);
-    expect(existsSync(join(folder, ".agents"))).toBe(false);
-    expect(await git.runOrThrow(folder, ["rev-parse", `refs/kith/baseline/${ctx.taskId}`])).toBe(
-      state.workspace!.baselineSha,
-    );
-
-    // The review holds only the agent's changes, never the user's own.
-    const diff = (await (await fetch(`${ctx.origin}/api/tasks/${ctx.taskId}/diff`)).json()) as {
-      files: Array<{ path: string; status: string }>;
-      patch: string;
-    };
-    expect(diff.files.map((file) => `${file.status} ${file.path}`).sort()).toEqual([
-      "added result.txt",
-      "added src/new.txt",
-      "deleted gone.txt",
-      "modified notes.md",
-      "modified other.txt",
-    ]);
-    expect(diff.patch).toContain("+agent edit");
-    expect(diff.patch).not.toContain("+user edit");
-    expect(diff.patch).not.toContain("plan");
-    const notes = (await (
-      await fetch(`${ctx.origin}/api/tasks/${ctx.taskId}/diff/file?path=notes.md`)
-    ).json()) as { patch: string };
-    expect(notes.patch).toContain("+agent edit");
-    expect(notes.patch).not.toContain("+user edit");
-
-    // The preview lists exactly what Discard will do, by kind.
-    const preview = (await (
-      await fetch(`${ctx.origin}/api/lead/tasks/${ctx.taskId}/in-place-review`)
-    ).json()) as {
-      changedSinceChecks: boolean;
-      discard: { restore: string[]; bringBack: string[]; remove: string[] };
-    };
-    expect(preview.changedSinceChecks).toBe(false);
-    expect(preview.discard).toEqual({
-      restore: ["notes.md", "other.txt"],
-      bringBack: ["gone.txt"],
-      remove: ["result.txt", "src/new.txt"],
-    });
-
-    // Discarding puts the folder back exactly as the user left it.
-    const discarded = await ctx.call(`/api/lead/tasks/${ctx.taskId}/discard`, {});
-    expect(discarded.status, JSON.stringify(discarded.body)).toBe(200);
-    expect(files()).toEqual(before);
-    expect(await git.runOrThrow(folder, ["status", "--porcelain=v1"])).toBe(status);
-    expect(ctx.app.repos.getTask(ctx.taskId)!.status).toBe("cancelled");
-    expect(ctx.app.repos.getTask(ctx.taskId)!.lastResultSummary).toContain("Folder restored");
-    expect(
-      (await git.run(folder, ["rev-parse", "--verify", `refs/kith/baseline/${ctx.taskId}`])).code,
-    ).not.toBe(0);
-  });
-  it("detects external checkout changes between approved turns", async () => {
-    const ctx = await fixture({}, { workspace: "project", continueAutomatically: false });
-    await ctx.app.coordinator.start(ctx.taskId);
-    const state = await finished(ctx.app, ctx.taskId);
-    writeFileSync(join(ctx.project.canonicalPath, "external.txt"), "external");
-    const run = ctx.app.coordinator.core.get(ctx.taskId)!;
-    const decision = ctx.app.coordinator.core.decisions(ctx.taskId).at(-1)!;
-    await ctx.app.coordinator.approve(
-      ctx.taskId,
-      run.generation,
-      run.revision,
-      decision.decision.id,
-    );
-    const blocked = await finished(ctx.app, ctx.taskId);
-    expect(blocked.blocker).toContain("outside this task");
-    expect(blocked.reviewReady).toBe(false);
-    expect(state.plan).toHaveLength(1);
-  });
   it("preserves child snapshots and task history through explicit child cleanup", async () => {
     const ctx = await fixture({ delegate: true });
     await ctx.app.coordinator.start(ctx.taskId);
@@ -679,12 +556,12 @@ describe("complete supervisor workflows", () => {
         .status,
     ).toBe(200);
   });
-  it("keeps in-place changes: finishes the task, drops the baseline and frees the folder", async () => {
+  it("keeps in-place changes: finishes the task; a second task in the folder need not wait for it", async () => {
     const ctx = await fixture({}, { workspace: "project" });
     const folder = ctx.project.canonicalPath;
-    const git = ctx.app.coordinator.workspace.git;
     await ctx.app.coordinator.start(ctx.taskId);
     await finished(ctx.app, ctx.taskId);
+    // The first task is in review and writes nothing: the folder is free for the next one.
     const second = await ctx.call("/api/lead/tasks", {
       task: {
         projectId: ctx.project.id,
@@ -696,19 +573,10 @@ describe("complete supervisor workflows", () => {
     });
     const secondId = (second.body as { id: string }).id;
     await ctx.app.coordinator.start(secondId);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(ctx.app.coordinator.context(secondId)!.workspace).toBeNull();
-
-    // Changing the folder after the checks does not stop keeping; the review only notes it.
-    const review = async () =>
-      (
-        (await (
-          await fetch(`${ctx.origin}/api/lead/tasks/${ctx.taskId}/in-place-review`)
-        ).json()) as { changedSinceChecks: boolean }
-      ).changedSinceChecks;
-    expect(await review()).toBe(false);
+    const state = await finished(ctx.app, secondId);
+    expect(state.blocker).toBeNull();
+    expect(state.reviewReady).toBe(true);
     writeFileSync(join(folder, "late.txt"), "late");
-    expect(await review()).toBe(true);
     const run = ctx.app.coordinator.core.get(ctx.taskId)!;
     const kept = await ctx.call(`/api/lead/tasks/${ctx.taskId}/keep`, {
       generation: run.generation,
@@ -721,43 +589,7 @@ describe("complete supervisor workflows", () => {
     expect(existsSync(join(folder, ".agents")), "no skill copies left in the folder").toBe(false);
     expect(existsSync(join(folder, "result.txt"))).toBe(true);
     expect(existsSync(join(folder, "late.txt"))).toBe(true);
-    expect(
-      (await git.run(folder, ["rev-parse", "--verify", `refs/kith/baseline/${ctx.taskId}`])).code,
-    ).not.toBe(0);
     await expect(ctx.app.coordinator.start(ctx.taskId, "more work")).rejects.toThrow(/closed/);
-    // The waiting in-place task now starts on its own.
-    const state = await finished(ctx.app, secondId);
-    expect(state.blocker).toBeNull();
-    expect(state.reviewReady).toBe(true);
-  });
-  it("keeps in-place changes whose check record predates content fingerprints", async () => {
-    const ctx = await fixture({}, { workspace: "project" });
-    await ctx.app.coordinator.start(ctx.taskId);
-    await finished(ctx.app, ctx.taskId);
-    const state = ctx.app.coordinator.workflows.get(ctx.taskId)!;
-    delete state.verification.contentFingerprint;
-    state.verification.fingerprint = "an older format";
-    ctx.app.coordinator.workflows.save(ctx.taskId, state);
-    const review = (await (
-      await fetch(`${ctx.origin}/api/lead/tasks/${ctx.taskId}/in-place-review`)
-    ).json()) as { changedSinceChecks: boolean };
-    expect(review.changedSinceChecks).toBe(true);
-    const run = ctx.app.coordinator.core.get(ctx.taskId)!;
-    const kept = await ctx.call(`/api/lead/tasks/${ctx.taskId}/keep`, {
-      generation: run.generation,
-      revision: run.revision,
-    });
-    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
-    expect(ctx.app.repos.getTask(ctx.taskId)!.status).toBe("done");
-    expect(
-      (
-        await ctx.app.coordinator.workspace.git.run(ctx.project.canonicalPath, [
-          "rev-parse",
-          "--verify",
-          `refs/kith/baseline/${ctx.taskId}`,
-        ])
-      ).code,
-    ).not.toBe(0);
   });
   it("keeps changes only for in-place tasks", async () => {
     const ctx = await fixture();
@@ -770,42 +602,6 @@ describe("complete supervisor workflows", () => {
     });
     expect(kept.status).not.toBe(200);
     expect(ctx.app.repos.getTask(ctx.taskId)!.status).toBe("awaiting_review");
-  });
-  it("waits for an earlier in-place task's changes to be committed, then starts", async () => {
-    const ctx = await fixture({}, { workspace: "project" });
-    await ctx.app.coordinator.start(ctx.taskId);
-    const first = await finished(ctx.app, ctx.taskId);
-    expect(first.reviewReady).toBe(true);
-    // The first task's change waits in the folder for the user; Kith never commits it.
-    expect(existsSync(join(ctx.project.canonicalPath, "result.txt"))).toBe(true);
-    const second = await ctx.call("/api/lead/tasks", {
-      task: {
-        projectId: ctx.project.id,
-        title: "Second writer",
-        prompt: "Build result",
-        acceptanceCriteria: "Result exists",
-      },
-      policy: {
-        leadAgentId: ctx.leadId,
-        workspace: "project",
-        continueAutomatically: true,
-      },
-    });
-    const secondId = (second.body as { id: string }).id;
-    await ctx.app.coordinator.start(secondId);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    // It waits (not fails), and says why.
-    expect(ctx.app.repos.getTask(secondId)!.status).not.toBe("needs_attention");
-    expect(ctx.app.coordinator.waitingReason(secondId)).toContain(
-      'uncommitted changes from "Workflow task"',
-    );
-    // The user commits the first task's change; the second then starts on its own.
-    const git = ctx.app.coordinator.workspace.git;
-    await git.runOrThrow(ctx.project.canonicalPath, ["add", "-A"]);
-    await git.runOrThrow(ctx.project.canonicalPath, ["commit", "-m", "Keep the first task"]);
-    const state = await finished(ctx.app, secondId);
-    expect(state.blocker).toBeNull();
-    expect(state.reviewReady).toBe(true);
   });
   it("keeps a second in-place writer queued until ownership is released", async () => {
     const ctx = await fixture({}, { workspace: "project", continueAutomatically: false });

@@ -325,8 +325,7 @@ export function HowItRunsStep({
             {directFolder ? (
               <span className="muted small">
                 {" "}
-                In your project folder, each worker's changes come back into the folder when the
-                lead accepts them.
+                In your project folder, workers take their steps one at a time.
               </span>
             ) : null}
           </>

@@ -49,6 +49,7 @@ import { checkRequest, REQUEST_FORMAT } from "./request-scope.js";
 import { accountKeyOf, decideSlot } from "./session-slots.js";
 import { BLOCKER_FORMAT, BLOCKER_KINDS_TEXT, leadStopAction } from "./step-blockers.js";
 import {
+  isPlain,
   nextPlanRevision,
   PLAN_REVISION_LIMIT,
   type PlanRevisionDraft,
@@ -318,7 +319,7 @@ Check these requirements against the work and give a verdict. If a required chan
 ${checksNote}
 ${pagesMadeNote}${reviewHelper.length ? `Helper answers ${reviewWorker!.input.id} received while working: ${JSON.stringify(reviewHelper)}\n` : ""}${helper ? `${helper}\n` : ""}Answer with exactly one Kith command containing a unique id, an action, a reason and the action's fields. Valid actions now:
 ${allowed.map((action) => `- ${formats[action] ?? action}`).join("\n")}
-${allowed.some((action) => action === "propose_work" || action === "update_plan") ? `${planningRules({ delegation: run.policy.allowMultipleAgents, pageLinked })}\n` : ""}Rules: worker reports and reported steps are claims, not proof; never call missing evidence passed. Workers run in their own sandboxes: you cannot observe a running worker (not its processes, files, devices or output), and what you know about one comes only from its report and from Kith. When asked what a worker is doing, say you can't see its live progress and point to its activity in Plan & progress; never present its assignment or your own checks as its progress. Final merge and push always stay with the user.`;
+${allowed.some((action) => action === "propose_work" || action === "update_plan") ? `${planningRules({ delegation: run.policy.allowMultipleAgents, pageLinked, inFolder: run.policy.workspace === "project" })}\n` : ""}Rules: worker reports and reported steps are claims, not proof; never call missing evidence passed. Workers run in their own sandboxes: you cannot observe a running worker (not its processes, files, devices or output), and what you know about one comes only from its report and from Kith. When asked what a worker is doing, say you can't see its live progress and point to its activity in Plan & progress; never present its assignment or your own checks as its progress. Final merge and push always stay with the user.`;
 }
 export async function applyDecision(
   host: TaskCoordinator,
@@ -339,10 +340,13 @@ export async function applyDecision(
   // model chosen for the lead as a worker); the supervising session stays separate and read-only.
   for (const [agentId, selection] of host.allowedSelections(taskId))
     selections.set(agentId, selection);
-  const fingerprint = await host.workspace.fingerprint(before.workspace!.path);
+  const fingerprint = await host.workspace.fingerprint(
+    before.workspace!.path,
+    isPlain(before.workspace!),
+  );
   const contentFingerprint =
     decision.action === "propose_complete"
-      ? await host.workspace.contentFingerprint(before.workspace!.path)
+      ? await host.workspace.contentFingerprint(before.workspace!.path, isPlain(before.workspace!))
       : null;
   const checkingBaseline =
     decision.action === "propose_already_satisfied" ||
@@ -355,7 +359,8 @@ export async function applyDecision(
   const checks = JSON.stringify(taskChecks(project.verificationCommands ?? []));
   const criteria = parseCriteria(task.acceptanceCriteria);
   const evidencePaths = await host.workspace.changedPaths(before.workspace!);
-  if (snapshot) {
+  // A no-VCS task has no Git tree to list: its evidence is what the checks and reports say.
+  if (snapshot && !isPlain(before.workspace!)) {
     const listing = await host.workspace.raw(before.workspace!.path, [
       "ls-tree",
       "-r",
@@ -881,7 +886,9 @@ export async function applyDecision(
           "NOT_READY",
           "The current workspace differs from its starting baseline.",
         );
-      assertBaselineEvidence(decision, criteria, new Set(evidencePaths));
+      // A no-VCS task has no Git evidence to cite against: the user's own review is the check.
+      if (!isPlain(before.workspace!))
+        assertBaselineEvidence(decision, criteria, new Set(evidencePaths));
       state.completion = {
         id: decision.id,
         kind: "already_satisfied",
@@ -917,7 +924,8 @@ export async function applyDecision(
             "NOT_READY",
             "The verification target changed. Request input or propose the work needed.",
           );
-        assertBaselineEvidence(decision, criteria, knownEvidence);
+        // A no-VCS task has no Git evidence to cite against: the user's own review is the check.
+        if (!isPlain(before.workspace!)) assertBaselineEvidence(decision, criteria, knownEvidence);
       }
       if (
         state.plan.some((step) => !["reported", "completed"].includes(step.status)) ||

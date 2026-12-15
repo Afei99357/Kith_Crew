@@ -2,11 +2,13 @@ import { createApp } from "./app.js";
 import { sweepStaleSandboxDirs } from "./sandbox/sandbox-manager.js";
 import { checkGit } from "./util/git-version.js";
 
-// Without a new enough Git every task's merge would fail: say so now, not at the first merge.
+// Without a new enough Git, isolated tasks (Git worktrees) would fail: say so now. Kith still
+// starts: a task in the project folder runs no Git (agents use it there if they find it).
 const gitProblem = await checkGit();
 if (gitProblem) {
-  console.error(gitProblem);
-  process.exit(1);
+  console.warn(
+    `${gitProblem}\nTasks in a project folder still run; isolated tasks need a working Git.`,
+  );
 }
 
 // Session folders of agent sandboxes whose Kith server died without cleaning up.

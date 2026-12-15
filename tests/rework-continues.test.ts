@@ -316,9 +316,11 @@ describe("another agent, moved task code, start over, a lost folder", () => {
     await ctx.app.coordinator.start(ctx.taskId);
     const state = await finished(ctx.app, ctx.taskId);
     const [first, second] = state.workers;
-    expect(second!.worktreePath).not.toBe(first!.worktreePath);
+    // Both work in the folder itself, where the first one's work stays (no copies, no commits).
+    expect(first!.worktreePath).toBe(ctx.project.canonicalPath);
+    expect(second!.worktreePath).toBe(ctx.project.canonicalPath);
     expect(starts[1]!.files).toEqual(["notes.txt"]);
-    expect(second!.inputSha).toBe(first!.inputSha);
+    expect(second!.inputSha).toBeNull();
     expect(second!.rework?.kind).toBe("on_kept_result");
     expect(state.reviewReady, state.blocker ?? "").toBe(true);
     expect(existsSync(join(ctx.project.canonicalPath, "notes.txt"))).toBe(true);

@@ -103,7 +103,9 @@ async function task(options: Options = {}) {
       15000,
     );
   };
-  /** Finish the task the way the user does from review; returns the files of the commit(s). */
+  /** Finish the task the way the user does from review; returns the files it landed: those of
+   * the commit(s), or, for a task in the folder (Kith commits nothing there), the files that
+   * differ from HEAD. */
   const land = async (): Promise<string> => {
     expect(phase(), state().blocker ?? "").toBe("awaiting_review");
     const before = await projectHead();
@@ -112,10 +114,12 @@ async function task(options: Options = {}) {
       const kept = await ctx.call(`/api/lead/tasks/${ctx.taskId}/keep`, {
         generation: run.generation,
         revision: run.revision,
-        commit: { message: "Agent work" },
       });
       expect(kept.status, JSON.stringify(kept.body)).toBe(200);
-    } else await ctx.app.review.merge(ctx.taskId, destination);
+      expect(await projectHead()).toBe(before);
+      return git.runOrThrow(folder, ["status", "--porcelain", "-uall"]);
+    }
+    await ctx.app.review.merge(ctx.taskId, destination);
     return git.runOrThrow(folder, ["diff", "--name-only", before, "HEAD"]);
   };
   return { ...ctx, git, folder, file, projectHead, state, phase, kinds, start, answer, land };
@@ -361,7 +365,8 @@ describe("commit check for a nested repository", () => {
     await finished(ctx.app, ctx.taskId);
     expect(ctx.app.coordinator.workflows.get(ctx.taskId)!.blockerAction).toMatchObject({
       kind: "protected_files_changed",
-      files: ["vendor/lib"],
+      // The repository the step made: its commit in this one, and its Git folder, once.
+      files: ["vendor/lib", "vendor/lib/.git"],
     });
   });
 });
@@ -413,33 +418,6 @@ describe("Kith never commits a secret file the agent didn't change", () => {
     expect(await git.runOrThrow(folder, ["diff", "--name-only", "HEAD^1", "HEAD"])).not.toContain(
       ".env",
     );
-  });
-
-  it("leaves out your own untracked secret file an agent staged in your folder", async () => {
-    const ctx = await fixture(
-      {
-        implement: (cwd) => {
-          execFileSync("git", ["add", "."], { cwd });
-        },
-      },
-      { workspace: "project" },
-    );
-    const folder = ctx.project.canonicalPath;
-    writeFileSync(join(folder, ".env"), "TOKEN=secret\n");
-    await ctx.app.coordinator.start(ctx.taskId);
-    await finished(ctx.app, ctx.taskId);
-    const run = ctx.app.coordinator.core.get(ctx.taskId)!;
-    const kept = await ctx.call(`/api/lead/tasks/${ctx.taskId}/keep`, {
-      generation: run.generation,
-      revision: run.revision,
-      commit: { message: "Agent work" },
-    });
-    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
-    const git = ctx.app.coordinator.workspace.git;
-    expect(await git.runOrThrow(folder, ["show", "--name-only", "--format=", "HEAD"])).toBe(
-      "result.txt",
-    );
-    expect(readFileSync(join(folder, ".env"), "utf8")).toBe("TOKEN=secret\n");
   });
 });
 

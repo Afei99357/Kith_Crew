@@ -229,6 +229,20 @@ describe("what waits on the user", () => {
     expect(conflict!.actions[0]!.label).toBe("Resolve conflicts");
   });
 
+  it("a task in the project folder is reviewed and finished, not merged", () => {
+    const [isolated] = buildNeeds(input({ taskStatus: "awaiting_review" }));
+    expect(isolated!.detail).toBe("Review the result and merge it, or ask for changes");
+    const [inFolder] = buildNeeds(
+      input({
+        taskStatus: "awaiting_review",
+        state: { workspace: { kind: "project", path: "/p" } },
+      }),
+    );
+    expect(inFolder!.detail).toBe(
+      "Review the changes in your folder, then mark the task done or ask for changes",
+    );
+  });
+
   it("nothing is waiting while agents just work", () => {
     expect(buildNeeds(input())).toEqual([]);
   });

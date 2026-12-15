@@ -34,7 +34,7 @@ export type ProjectCheck =
   | { ok: true }
   | {
       ok: false;
-      kind: "no-projects" | "none-chosen" | "folder-missing" | "no-git" | "no-commit" | "checking";
+      kind: "no-projects" | "none-chosen" | "folder-missing" | "checking";
       message: string;
     };
 
@@ -45,10 +45,6 @@ export function projectCheck(input: {
   folderMissing: boolean;
   git: "repository" | "commit" | "checking" | null;
 }): ProjectCheck {
-  const gitWhy =
-    "Kith uses Git to track what a task changes, even when it works in the project folder " +
-    "directly, so a task can't be created until it's set up. Initializing adds Git tracking " +
-    "and a first commit; your files stay as they are.";
   if (!input.projectId) {
     return input.usable === 0
       ? {
@@ -67,24 +63,35 @@ export function projectCheck(input: {
         "This project's folder is missing, so a task can't work there. Choose another project.",
     };
   }
-  if (input.git === "repository") {
-    return {
-      ok: false,
-      kind: "no-git",
-      message: `This project folder isn't a Git repository. ${gitWhy}`,
-    };
-  }
-  if (input.git === "commit") {
-    return {
-      ok: false,
-      kind: "no-commit",
-      message: `This project's Git repository has no commits yet. ${gitWhy}`,
-    };
-  }
+  // Any folder takes tasks: a task in the folder runs no Git. An isolated one needs Git and a
+  // commit; the form offers it only then (`isolatedAvailable`), with Initialize Git.
   if (input.git === "checking") {
     return { ok: false, kind: "checking", message: "Checking the project folder…" };
   }
   return { ok: true };
+}
+
+/** Whether an isolated task (a Git worktree) can start from the project: a repository with a
+ * commit. */
+export function isolatedAvailable(git: "repository" | "commit" | "checking" | null): boolean {
+  return git !== "repository" && git !== "commit";
+}
+
+/** What the form says about a task in the project folder. */
+export function inFolderNotes(
+  path: string,
+  folder: { git: "repository" | "commit" | "checking" | null; dirty: boolean },
+): string[] {
+  return [
+    `The agent edits your real files in ${path}, and may use Git there to look. Kith keeps no copy and commits nothing: what the folder holds when the task ends is the result, and Git in the folder is how you see or undo it.`,
+    folder.git === "repository"
+      ? "This folder is not a Git repository, so nothing tracks what changed; repositories inside it still do."
+      : null,
+    folder.dirty
+      ? "This repository has uncommitted changes: yours and the task's will be mixed in git diff."
+      : null,
+    "Steps run one at a time in the folder.",
+  ].filter((line): line is string => line !== null);
 }
 
 export function clampStep(step: NewTaskStep, gate: StepGate): NewTaskStep {

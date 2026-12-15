@@ -236,6 +236,10 @@ export function NewProjectForm({
   }, [mode, path]);
   const importNeedsGit = folderGit ? !folderGit.isGitRepo && !folderGit.isBare : false;
   const importNeedsCommit = folderGit ? folderGit.isGitRepo && !folderGit.headSha : false;
+  // A folder that is not a Git repository runs tasks as they are: initializing Git is opt-in.
+  useEffect(() => {
+    if (folderGit && !folderGit.isGitRepo && !folderGit.isBare) setSetUpGit(false);
+  }, [folderGit]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState<"parent" | "import" | null>(null);
@@ -416,13 +420,15 @@ export function NewProjectForm({
                   ? "Initialize Git and create an initial commit"
                   : "Create an initial commit"}
               </label>
-              <p className={setUpGit ? "muted small" : "warn-text small"}>
+              <p className={setUpGit || importNeedsGit ? "muted small" : "warn-text small"}>
                 {importNeedsGit
-                  ? "This folder is not a Git repository yet."
+                  ? "This folder is not a Git repository. Tasks work in it, where Kith keeps no copy; an isolated workspace needs Git."
                   : "This repository has no commits yet."}{" "}
                 {setUpGit
                   ? "The commit includes the folder's current files; nothing is pushed."
-                  : "Tasks cannot start until the project has a commit."}
+                  : importNeedsGit
+                    ? "You can initialize Git later, from the project page."
+                    : "Tasks cannot start until the project has a commit."}
               </p>
             </>
           ) : null}

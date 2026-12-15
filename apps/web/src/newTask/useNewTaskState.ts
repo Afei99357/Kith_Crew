@@ -66,7 +66,7 @@ import {
   sectionsParam,
   toggleSection,
 } from "./pageImport.js";
-import { clampStep, type NewTaskStep, projectCheck, stepGate } from "./steps.js";
+import { clampStep, isolatedAvailable, type NewTaskStep, projectCheck, stepGate } from "./steps.js";
 import { useTaskDraftSession } from "./useTaskDraftSession.js";
 
 /** Runtimes in Kith's provider order (the order a turned-off helper's replacement is chosen). */
@@ -282,6 +282,14 @@ export function useNewTaskState({
     "checking",
   );
   const [gitBusy, setGitBusy] = useState(false);
+  // Uncommitted changes in the project's repository: a task in the folder mixes with them.
+  const [dirty, setDirty] = useState(false);
+  // An isolated workspace (a Git worktree) needs a repository with a commit; a task in the
+  // folder works in any folder.
+  const noIsolated = !isolatedAvailable(gitMissing) && gitMissing !== "checking";
+  useEffect(() => {
+    if (noIsolated) setWorkspace("project");
+  }, [noIsolated]);
   useEffect(() => {
     let active = true;
     setGitMissing("checking");
@@ -289,8 +297,9 @@ export function useNewTaskState({
     api
       .gitStatus(projectId)
       .then(({ status }) => {
-        if (active)
-          setGitMissing(!status.isGitRepo ? "repository" : status.headSha ? null : "commit");
+        if (!active) return;
+        setGitMissing(!status.isGitRepo ? "repository" : status.headSha ? null : "commit");
+        setDirty(status.isGitRepo && status.dirty);
       })
       // The server still refuses a task without Git; don't block on a failed check.
       .catch(() => active && setGitMissing(null));
@@ -1014,7 +1023,8 @@ export function useNewTaskState({
     Boolean(title) &&
     Boolean(prompt) &&
     Boolean(agentId) &&
-    gitMissing === null &&
+    // Any folder takes a task in the folder; isolated is offered only with Git and a commit.
+    gitMissing !== "checking" &&
     helper.canSave &&
     workersValid;
   const autosave = useAutosave({
@@ -1116,7 +1126,8 @@ export function useNewTaskState({
     uploads === 0 &&
     Boolean(projectId) &&
     Boolean(agentId) &&
-    gitMissing === null &&
+    // Any folder takes a task in the folder; isolated is offered only with Git and a commit.
+    gitMissing !== "checking" &&
     helper.canSave &&
     gate.ok &&
     workersValid &&
@@ -1154,6 +1165,7 @@ export function useNewTaskState({
     projectProblem,
     canLeaveDescribe,
     gitMissing,
+    dirty,
     gitBusy,
     initializeGit,
     edit,

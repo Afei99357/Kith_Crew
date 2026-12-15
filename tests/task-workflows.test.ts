@@ -693,3 +693,46 @@ it("lets only the same project folder use a prerequisite's kept uncommitted edit
     state.items.find((item: { taskId: string }) => item.taskId === isolated.id)?.startBlock,
   ).toMatch(/uncommitted changes/);
 });
+
+describe("a task in the project folder after an isolated task", () => {
+  const chain = async (onOtherBranch: boolean) => {
+    const ctx = await setup();
+    const { app, call, project, create, merge, git } = ctx;
+    const isolated = await create("isolated", undefined, "isolated");
+    const inFolder = await create("infolder", undefined, "project");
+    const workflow = (
+      await call("POST", `/api/projects/${project.id}/workflows`, { name: "Then the folder" })
+    ).body;
+    await call("PUT", `/api/workflows/${workflow.id}/items`, {
+      items: [
+        { taskId: isolated.id, after: [] },
+        { taskId: inFolder.id, after: [isolated.id] },
+      ],
+    });
+    if (onOtherBranch) git("checkout", "-q", "-b", "other");
+    await call("POST", `/api/workflows/${workflow.id}/start`);
+    await merge(isolated.id);
+    return { ...ctx, app, workflow, inFolder };
+  };
+
+  it("starts when the folder holds the prerequisite's merged work", async () => {
+    const { status, until, inFolder } = await chain(false);
+    await until(() => status(inFolder.id) === "awaiting_review", "the folder task runs");
+  });
+
+  it("is refused when the prerequisite was merged into a branch the folder is not on", async () => {
+    const { app, call, status, until, workflow, inFolder } = await chain(true);
+    await until(
+      () =>
+        app.coordinator.events
+          .listSince(0, { taskId: inFolder.id })
+          .some(({ type }) => type === "workflow.task_start_failed"),
+      "the folder task is refused",
+    );
+    expect(status(inFolder.id)).toBe("draft");
+    const state = (await call("GET", `/api/workflows/${workflow.id}`)).body;
+    expect(
+      state.items.find((item: { taskId: string }) => item.taskId === inFolder.id)?.startBlock,
+    ).toMatch(/not in your project folder/);
+  });
+});

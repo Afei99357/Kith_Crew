@@ -15,7 +15,7 @@ import {
   type ProtectedChanges,
   protectedFilesMessage,
 } from "./protected-files.js";
-import type { WorkflowState } from "./workflow-store.js";
+import { isPlain, type WorkerRecord, type WorkflowState } from "./workflow-store.js";
 import { trackedChanges, workspaceChangedAction } from "./workspace-changes.js";
 
 /** The stops' reasons when their panel lists the files (no need to name them twice). */
@@ -128,6 +128,56 @@ export async function integrateWorker(host: TaskCoordinator, execution: Executio
   const state = host.workflows.get(taskId)!;
   const workspace = state.workspace!;
   const worker = state.workers.find((entry) => entry.input.id === workerId)!;
+  if (isPlain(workspace)) {
+    // The worker's work is in the project folder already: nothing to merge, apply or carry.
+    if (!worker.reviewed || worker.reviewState !== "accepted")
+      throw new Error("Supervisor acceptance is required for integration.");
+    await host.workspace.verify(state);
+    if (!host.current(execution)) return;
+    // Protected files changed since the task started: stop for the user's decision, as in a
+    // Git task (the recorded copies back their Discard).
+    if (host.workspace.checksProtectedFiles(taskId)) {
+      const never = await host.workspace.ignoredProtectedChanges(
+        workspace.path,
+        workspace.ignoredProtected,
+        state.protectedApproved ?? {},
+        state.protectedScanAccepted,
+        true,
+      );
+      if (!host.current(execution)) return;
+      if (needsProtectedDecision(never)) {
+        host.block(taskId, protectedFilesMessage(never), {
+          kind: "protected_files_changed",
+          stepId: worker.input.stepIds?.[0] ?? null,
+          workerId,
+          ...never,
+        });
+        return;
+      }
+    }
+    host.workflows.mutate(taskId, generation, (value) => {
+      const entry = value.workers.find((item) => item.input.id === workerId)!;
+      entry.integration = {
+        beforeSha: "",
+        sourceSha: "",
+        afterSha: null,
+        state: "merged",
+        verificationIds: [],
+      };
+      entry.integrationState = "integrated";
+    });
+    await finishIntegration(host, execution, {
+      taskId,
+      generation,
+      workerId,
+      workspace,
+      worker,
+      head: "",
+      afterSha: null,
+      noVcs: true,
+    });
+    return;
+  }
   if (
     !worker.reviewed ||
     worker.reviewState !== "accepted" ||
@@ -374,6 +424,36 @@ export async function integrateWorker(host: TaskCoordinator, execution: Executio
       files: carried.failed.slice(0, 20),
       count: carried.failed.length,
     });
+  await finishIntegration(host, execution, {
+    taskId,
+    generation,
+    workerId,
+    workspace,
+    worker,
+    head,
+    afterSha,
+    noVcs: false,
+  });
+}
+
+/** The shared tail of a worker's integration: the project's checks run on the task's folder,
+ * their result is recorded, and (Git tasks only) files the checks rewrote are stopped on. */
+async function finishIntegration(
+  host: TaskCoordinator,
+  execution: Execution,
+  info: {
+    taskId: string;
+    generation: number;
+    workerId: string | null;
+    workspace: NonNullable<WorkflowState["workspace"]>;
+    worker: WorkerRecord;
+    head: string;
+    afterSha: string | null;
+    noVcs: boolean;
+  },
+): Promise<void> {
+  const { taskId, generation, workerId, workspace, worker } = info;
+  const git = host.workspace.git;
   const task = host.repos.getTask(taskId)!;
   const room = await host.checkSandbox(execution, workspace.path);
   const checks = await host.verification
@@ -406,7 +486,9 @@ export async function integrateWorker(host: TaskCoordinator, execution: Executio
           if (
             previous.integrationState === "checks_failed" &&
             previous.reviewed &&
-            previous.integration?.afterSha &&
+            previous.integration &&
+            // A no-VCS worker's result is the folder itself: there is no after-commit to check.
+            (info.noVcs || previous.integration.afterSha) &&
             coversPriorChecks(
               previous.integration.verificationIds,
               verificationHistory,
@@ -444,15 +526,18 @@ export async function integrateWorker(host: TaskCoordinator, execution: Executio
   );
   host.event(taskId, "worker_integrated", {
     workerId,
-    beforeSha: worker.integration?.beforeSha ?? head,
+    beforeSha: worker.integration?.beforeSha ?? info.head,
     sourceSha: worker.sourceSha,
-    afterSha,
+    afterSha: info.afterSha,
     verification: checks.skipped ? "skipped" : checks.passed ? "passed" : "failed",
     verificationIds: checks.runs.map((check) => check.id),
   });
   // The checks themselves may have rewritten committed files (e.g. Python's __pycache__): stop
   // here, naming them, before the next merge, dispatch or lead turn trips over them.
   if (!host.current(execution)) return;
+  // No VCS: there is no Git snapshot to diff the checks' changes against.
+  if (info.noVcs) return;
+  const inPlace = workspace.kind === "project";
   if (inPlace) {
     // The project folder holds uncommitted work by design: what counts is what the checks changed
     // since the snapshot taken just before them.
@@ -464,7 +549,7 @@ export async function integrateWorker(host: TaskCoordinator, execution: Executio
         "--no-renames",
         "--diff-filter=MDT",
         "-z",
-        afterSha,
+        info.afterSha!,
         await git.snapshotTree(workspace.path),
       ])
     )
@@ -472,7 +557,7 @@ export async function integrateWorker(host: TaskCoordinator, execution: Executio
       .filter(Boolean);
     // Kith's own change to the folder: the next turn's "changed outside this task" guard starts
     // from here.
-    const fingerprint = await host.workspace.fingerprint(workspace.path);
+    const fingerprint = await host.workspace.fingerprint(workspace.path, isPlain(workspace));
     host.workflows.mutate(taskId, generation, (value) => {
       value.workspace!.fingerprint = fingerprint;
     });
@@ -536,7 +621,10 @@ export async function verifyCompletion(host: TaskCoordinator, execution: Executi
       })
       .finally(room.finish);
     if (!host.current(execution)) return;
-    const fingerprint = await host.workspace.fingerprint(state.workspace!.path);
+    const fingerprint = await host.workspace.fingerprint(
+      state.workspace!.path,
+      isPlain(state.workspace!),
+    );
     if (
       state.completion?.kind === "already_satisfied" &&
       fingerprint !== state.workspace!.fingerprint
@@ -551,7 +639,10 @@ export async function verifyCompletion(host: TaskCoordinator, execution: Executi
       );
       return;
     }
-    const contentFingerprint = await host.workspace.contentFingerprint(state.workspace!.path);
+    const contentFingerprint = await host.workspace.contentFingerprint(
+      state.workspace!.path,
+      isPlain(state.workspace!),
+    );
     host.workflows.mutate(
       taskId,
       generation,

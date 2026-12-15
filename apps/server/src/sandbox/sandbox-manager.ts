@@ -2,6 +2,7 @@ import { type ChildProcess, execFileSync, fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -23,8 +24,8 @@ import {
   type RuntimeName,
 } from "@kith/contracts";
 import { COMMAND_BRIDGE_ROOT } from "../orchestration/command-bridge.js";
-import { protectedPaths } from "../orchestration/protected-files.js";
-import { secretScan, type TreeScan, type WallReads } from "../orchestration/task-paths.js";
+import { protectedAndGitPaths } from "../orchestration/protected-files.js";
+import { gitDirs, secretScan, type TreeScan, type WallReads } from "../orchestration/task-paths.js";
 import { ownFile } from "../util/own-file.js";
 import { isProcessAlive, resolveExecutable } from "../util/process.js";
 import type { DeviceGrant } from "./devices.js";
@@ -315,11 +316,39 @@ export function programRoot(command: string, userHome: string = homedir()): stri
   }
 }
 
+/**
+ * What stays read-only in a folder the agent may write: its protected files, and the `.git`
+ * internals of its own repository and of every repository inside it (a folder of client
+ * repositories). A nested `.git` that is a link or a `.git` file is followed to its Git folder
+ * (`gitDirs`), wherever that is, and a `.git` file itself stays read-only.
+ */
+function readOnlyIn(folder: string): string[] {
+  const scan = protectedAndGitPaths(folder);
+  const own = path.join(folder, ".git");
+  return [
+    ...gitInternals(folder),
+    ...scan.gitFolders
+      .filter((entry) => entry !== own)
+      .flatMap((entry) => {
+        const repo = path.dirname(entry);
+        const dotGit = path.join(repo, ".git");
+        const file = lstatSync(dotGit, { throwIfNoEntry: false })?.isFile() === true;
+        return [...(file ? [dotGit] : []), ...gitDirs(repo).flatMap(gitDirInternals)];
+      }),
+    ...scan.found,
+  ];
+}
+
 /** `.git` internals of the worktree: hooks and config of a repository, or a linked worktree's `.git` file. */
 function gitInternals(worktree: string): string[] {
   const dotGit = path.join(worktree, ".git");
   if (!existsSync(dotGit)) return [];
   if (!statSync(dotGit).isDirectory()) return [dotGit];
+  return gitDirInternals(dotGit);
+}
+
+/** Hooks, config and attributes of one Git folder, and of its submodules. */
+function gitDirInternals(dotGit: string): string[] {
   // An empty hooks folder is what `git init` makes; creating it ourselves means srt never needs a
   // host-side placeholder there (which a SIGKILLed host could not remove).
   mkdirSync(path.join(dotGit, "hooks"), { recursive: true });
@@ -516,14 +545,12 @@ export function buildConfig(
         ...extra,
       ]),
       denyWrite: unique([
-        ...gitInternals(worktree),
-        // The protected files (provider settings, .mcp.json, .envrc, ...) that exist there.
+        // The `.git` internals of the folder's repository and of each repository inside it, and
+        // the protected files (provider settings, .mcp.json, .envrc, ...) that exist there.
         // Only existing ones: a missing one would need a placeholder on disk.
-        ...protectedPaths(worktree).found,
-        // A folder opened by a rule keeps its own repository's hooks and config, and its
-        // protected files, read-only too.
-        ...extra.flatMap(gitInternals),
-        ...extra.flatMap((folder) => protectedPaths(folder).found),
+        ...readOnlyIn(worktree),
+        // A folder opened by a rule: the same.
+        ...extra.flatMap(readOnlyIn),
         ...protectedSettings,
         ...(options.readOnlyPaths ?? []),
       ]),

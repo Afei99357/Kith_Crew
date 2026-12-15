@@ -10,6 +10,8 @@ export interface PlanningContext {
   delegation: boolean;
   /** The task started from a page (its request carries the page's text). */
   pageLinked?: boolean;
+  /** The task works in the project folder, where one agent writes at a time. */
+  inFolder?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export const SCOPE_RULE =
   "Plan the whole request: every part of what the user asked gets steps. If you doubt something can be done (a long run, a missing tool, access), put it in a step and let it be tried: the attempt shows what really blocks it, and the user decides. Only the user takes part of the request out.";
 
 function orderRule(context: PlanningContext): string {
+  if (context.inFolder) return "Order: Steps run one at a time in this folder; plan them in order.";
   if (!context.delegation)
     return "Order: you do the steps yourself, one at a time, in dependency order.";
   return "Order: steps that don't depend on each other can run at the same time, on different agents, when there is room to start them. Only dependencies order steps: when two steps change the same files, make one depend on the other.";

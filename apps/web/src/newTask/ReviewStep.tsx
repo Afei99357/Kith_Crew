@@ -114,6 +114,7 @@ export function SettingsCards({ state, onEdit }: { state: NewTaskState; onEdit: 
           <>
             <div>Your project folder</div>
             <Detail>Your files change as it works</Detail>
+            <Detail>Kith keeps no copy and commits nothing; Git in the folder can undo</Detail>
             {folderDetails}
           </>
         ),

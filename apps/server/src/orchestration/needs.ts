@@ -7,7 +7,7 @@ import type { BlockerAction, Interaction, NeedAction, NeedItem, TaskStatus } fro
 import { PermissionCommandSchema, siteLabel } from "@kith/contracts";
 import { openQuestions } from "./lead-questions.js";
 import type { LeadRun } from "./store.js";
-import type { WorkflowState } from "./workflow-store.js";
+import { isPlain, type WorkflowState } from "./workflow-store.js";
 
 export interface NeedsInput {
   state: WorkflowState;
@@ -280,7 +280,11 @@ function reviewItem(input: NeedsInput): NeedItem | null {
       kind: "review",
       who: "The task",
       title: "Ready for your review",
-      detail: input.state.blocker ?? "Review the result and merge it, or ask for changes",
+      detail:
+        input.state.blocker ??
+        (isPlain(input.state.workspace)
+          ? "Review the changes in your folder, then mark the task done or ask for changes"
+          : "Review the result and merge it, or ask for changes"),
       actions: [primary("open_review", "Open review", unavailable)],
       since: input.reviewSince ?? new Date(0).toISOString(),
     };

@@ -101,8 +101,9 @@ access.
 ## Git
 
 - By default a task works in its own Git worktree in Kith's data folder. Your checkout changes
-  only when you click **Merge** (or, for a task that works directly in your project folder,
-  **Approve & commit**).
+  only when you click **Merge**. A task that works directly in your project folder changes your
+  files as it goes; Kith keeps no copy of the folder and commits nothing there, and the hooks,
+  config and protected files of every repository in the folder stay read-only below Full access.
 - Agents commit their own work. Below Full access each writing session commits into a private
   Git folder of its own, so an agent writes nothing into your repository's `.git`. Kith takes
   the commits in with a checked `git fetch`, accepts them only if they start where the session

@@ -41,6 +41,8 @@ import { SettingsCards } from "./newTask/ReviewStep.js";
 import { loopNote, RunsAfterEditor } from "./newTask/RunsAfterEditor.js";
 import {
   clampStep,
+  inFolderNotes,
+  isolatedAvailable,
   keyTarget,
   newTaskHeading,
   projectCheck,
@@ -658,7 +660,7 @@ describe("NewTaskForm · Describe step", () => {
       });
       expect(html).not.toContain("Worker delegation requires Worktree mode.");
       expect(html).not.toContain("Unavailable");
-      expect(html).toContain("each worker&#x27;s changes come back into the folder");
+      expect(html).toContain("workers take their steps one at a time");
     });
 
     it("marks a section Changed when it differs from the project", () => {
@@ -1268,22 +1270,18 @@ describe("the project must be ready before leaving Describe", () => {
     expect(kind({ projectId: "", usable: 0 })).toBe("no-projects");
     expect(kind({ projectId: "" })).toBe("none-chosen");
     expect(kind({ folderMissing: true, git: "repository" })).toBe("folder-missing");
-    expect(kind({ git: "repository" })).toBe("no-git");
-    expect(kind({ git: "commit" })).toBe("no-commit");
+    // Any folder takes tasks: a task in the folder runs no Git (an isolated one needs Git and a
+    // commit, and the form offers it only then).
+    expect(kind({ git: "repository" })).toBe("ok");
+    expect(kind({ git: "commit" })).toBe("ok");
     expect(kind({ git: "checking" })).toBe("checking");
   });
-  it("shows a problem as an alert, with Initialize Git only for Git problems", () => {
+  it("shows a problem as an alert", () => {
     const render = (input: Partial<Parameters<typeof projectCheck>[0]>) => {
       const problem = projectCheck({ ...ready, ...input });
       if (problem.ok) throw new Error("expected a problem");
-      return renderToStaticMarkup(
-        createElement(ProjectProblem, { problem, busy: false, onInitializeGit: () => {} }),
-      );
+      return renderToStaticMarkup(createElement(ProjectProblem, { problem }));
     };
-    const noGit = render({ git: "repository" });
-    expect(noGit).toContain('role="alert"');
-    expect(noGit).toContain("isn&#x27;t a Git repository");
-    expect(noGit).toContain("Initialize Git");
     const none = render({ projectId: "", usable: 0 });
     expect(none).toContain('role="alert"');
     expect(none).toContain("add a project in Projects first");
@@ -1293,6 +1291,28 @@ describe("the project must be ready before leaving Describe", () => {
     const checking = render({ git: "checking" });
     expect(checking).not.toContain('role="alert"');
     expect(checking).toContain("Checking the project folder");
+  });
+});
+
+describe("a task in the project folder, as the form describes it", () => {
+  it("works in any folder; isolated needs Git and a commit", () => {
+    expect(isolatedAvailable(null)).toBe(true);
+    expect(isolatedAvailable("repository")).toBe(false);
+    expect(isolatedAvailable("commit")).toBe(false);
+  });
+  it("says Kith keeps no copy, and warns when the repository has uncommitted changes", () => {
+    const text = inFolderNotes("/p", { git: null, dirty: true }).join(" ");
+    expect(text).toContain("The agent edits your real files in /p");
+    expect(text).toContain("Kith keeps no copy and commits nothing");
+    expect(text).toContain(
+      "This repository has uncommitted changes: yours and the task's will be mixed in git diff.",
+    );
+    expect(inFolderNotes("/p", { git: null, dirty: false }).join(" ")).not.toContain(
+      "uncommitted changes",
+    );
+    expect(inFolderNotes("/p", { git: "repository", dirty: false }).join(" ")).toContain(
+      "nothing tracks what changed",
+    );
   });
 });
 

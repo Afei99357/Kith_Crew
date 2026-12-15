@@ -807,6 +807,12 @@ export async function fixture(
   port = 0,
   /** Extra app config, e.g. `webDistDir` to serve a built web app for a browser test. */
   config: { webDistDir?: string } = {},
+  /** The project's Git setup. `initializeGit: false` leaves the folder a plain directory: its
+   * tasks run without Git (in place, untracked). */
+  projectInit: { initializeGit?: boolean; createInitialCommit?: boolean } = {
+    initializeGit: true,
+    createInitialCommit: true,
+  },
 ) {
   const dir = mkdtempSync(join(tmpdir(), "kith-workflow-"));
   dirs.push(dir);
@@ -853,9 +859,9 @@ export async function fixture(
       name: "Workflow",
       parentDir: join(dir, "projects"),
       slug: "workflow",
-      initializeGit: true,
+      initializeGit: projectInit.initializeGit ?? true,
       createReadme: true,
-      createInitialCommit: true,
+      createInitialCommit: projectInit.createInitialCommit ?? true,
     })
   ).project;
   // Existing permission fixtures exercise secret masking explicitly.

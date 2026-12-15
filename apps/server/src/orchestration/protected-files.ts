@@ -217,6 +217,20 @@ export function protectedPaths(worktree: string): TreeScan {
 }
 
 /**
+ * One walk for both: the protected files and folders under `root`, and every `.git` there (its
+ * own and those of repositories inside it, as `gitFolders` lists them).
+ */
+export function protectedAndGitPaths(root: string): TreeScan & { gitFolders: string[] } {
+  const scan = scanTree(root, (name) => isProtectedName(name) || name.toLowerCase() === ".git");
+  const isGit = (entry: string) => basename(entry).toLowerCase() === ".git";
+  return {
+    found: scan.found.filter((entry) => !isGit(entry)),
+    gitFolders: scan.found.filter(isGit),
+    complete: scan.complete,
+  };
+}
+
+/**
  * The protected files among a task's changed paths (relative to the repository): those that
  * make Git or an agent run code, at any depth, and anything inside a `.git` folder. Kith asks
  * before committing any of them.

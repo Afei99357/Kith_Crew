@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type {
   ChangeFile,
   CommitDetail,
@@ -20,8 +20,9 @@ import type { EventStore } from "../db/event-store.js";
 import type { Repositories } from "../db/repositories.js";
 import { redactText } from "../logger.js";
 import { protectedFilesChanged } from "../orchestration/protected-files.js";
+import { gitFolders } from "../orchestration/task-paths.js";
 import { kithGitWrite } from "../util/git-hooks.js";
-import { runCommand } from "../util/process.js";
+import { executableVersion, runCommand } from "../util/process.js";
 import type { GitService } from "./git-service.js";
 import { predictConflicts } from "./merge-conflicts.js";
 import type { WorktreeManager } from "./worktree-manager.js";
@@ -88,6 +89,12 @@ function changedFiles(numstat: string, nameStatus: string): ChangeFile[] {
   return files;
 }
 
+/** What `ReviewService.folderStatus` reports. */
+export interface FolderStatus {
+  repositories: Array<{ path: string; changed: number; untracked: number }>;
+  gitMissing: boolean;
+}
+
 export class ReviewService {
   projectWorkspace: (taskId: string) => (ReviewedWorkspace & { state: "ready" }) | null = () =>
     null;
@@ -103,6 +110,54 @@ export class ReviewService {
     worktrees.captureHistory = async (taskId) => {
       repos.saveChangeSnapshot(taskId, await this.getChangeSet(taskId, true));
     };
+  }
+
+  /**
+   * For the review of a task in the project folder: what each Git repository in the folder
+   * reports now (`git status`, read-only), the folder itself first as ".". Kith keeps no copy
+   * of the folder, so this is the folder as it is, the user's own changes included.
+   */
+  async folderStatus(taskId: string): Promise<FolderStatus> {
+    const workspace = this.projectWorkspace(taskId);
+    if (!workspace)
+      throw new HarnessError("NOT_FOUND", "Only a task in the project folder has a folder status.");
+    const root = workspace.path;
+    const repositories: FolderStatus["repositories"] = [];
+    let gitMissing = false;
+    for (const entry of gitFolders(root).found) {
+      const repo = dirname(entry);
+      // Only a repository whose `.git` is a folder of its own (not a link, a `.git` file, or a
+      // `.GIT` on a case-sensitive disk): Git there reads its config from inside the folder.
+      if (lstatSync(join(repo, ".git"), { throwIfNoEntry: false })?.isDirectory() !== true)
+        continue;
+      const result = await this.git.run(repo, [
+        ...(await inertGitOptions(this.git, repo)),
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "-uall",
+        "--ignore-submodules=all",
+      ]);
+      if (result.code !== 0) {
+        // Git that does not start at all is said once, not as repositories with no changes.
+        gitMissing ||= (await executableVersion("git")) === null;
+        continue;
+      }
+      const lines = result.stdout.split("\0").filter(Boolean);
+      // A rename's second entry is its old name, not a change of its own.
+      const changes = lines.filter(
+        (line, index) => !/^R/.test(lines[index - 1] ?? "") || /^.. /.test(line),
+      );
+      repositories.push({
+        path: relative(root, repo) || ".",
+        changed: changes.filter((line) => /^.. /.test(line) && !line.startsWith("??")).length,
+        untracked: changes.filter((line) => line.startsWith("??")).length,
+      });
+    }
+    repositories.sort((a, b) =>
+      a.path === "." ? -1 : b.path === "." ? 1 : a.path.localeCompare(b.path),
+    );
+    return { repositories, gitMissing };
   }
 
   private async gitContext(taskId: string): Promise<GitContext> {
@@ -143,6 +198,20 @@ export class ReviewService {
   }
 
   async getChangeSet(taskId: string, capture = false): Promise<TaskChangeSet> {
+    if (this.projectWorkspace(taskId))
+      // No Git: there is no baseline to diff against, so there is no changeset to show.
+      return {
+        baseSha: null,
+        headSha: null,
+        branch: null,
+        files: [],
+        commits: [],
+        patch: "",
+        hasChanges: false,
+        warnings: [
+          "This task worked in your project folder, where Kith keeps no copy, so it lists no changes of its own. Git in the folder shows them.",
+        ],
+      };
     const task = this.getTask(taskId);
     const worktree = this.repos.getWorktreeByTask(taskId) ?? this.projectWorkspace(taskId);
     if (!worktree) {
@@ -315,6 +384,12 @@ export class ReviewService {
   }
 
   async getFilePatch(taskId: string, filePath: string): Promise<DiffFilePatch> {
+    if (this.projectWorkspace(taskId))
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "This task worked in your project folder, where Kith keeps no copy: Git in the folder shows its changes.",
+        false,
+      );
     const context = await this.gitContext(taskId);
     const changeSet = await this.getChangeSet(taskId);
     const file = [...changeSet.files, ...(changeSet.left ?? [])].find(
@@ -370,6 +445,12 @@ export class ReviewService {
   }
 
   async getCommitDetail(taskId: string, sha: string): Promise<CommitDetail> {
+    if (this.projectWorkspace(taskId))
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "This task worked in your project folder, where Kith commits nothing.",
+        false,
+      );
     const context = await this.gitContext(taskId);
     const headRef = context.live ? "HEAD" : context.worktree.branch;
     const saved = this.repos.getChangeSnapshot(taskId);
@@ -1013,4 +1094,29 @@ export class ReviewService {
     if (!project) throw new HarnessError("NOT_FOUND", `Project ${id} not found`);
     return project;
   }
+}
+
+/**
+ * Options that keep Git from running anything a repository's config names while Kith only reads
+ * it, unsandboxed: an agent in the folder may have written that config (a repository it made).
+ * No fsmonitor, untracked cache or optional locks, and every filter driver the config (with its
+ * includes) defines is emptied.
+ */
+async function inertGitOptions(git: GitService, repo: string): Promise<string[]> {
+  const listed = await git.run(repo, ["config", "--list", "--name-only", "--includes", "-z"]);
+  const drivers = new Set(
+    (listed.code === 0 ? listed.stdout.split("\0") : [])
+      .map((key) => /^filter\.(.+)\.(?:clean|smudge|process)$/i.exec(key)?.[1])
+      .filter((name): name is string => Boolean(name)),
+  );
+  return [
+    "--no-optional-locks",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.untrackedCache=false",
+    ...[...drivers].flatMap((name) =>
+      ["clean", "smudge", "process"].flatMap((part) => ["-c", `filter.${name}.${part}=`]),
+    ),
+  ];
 }

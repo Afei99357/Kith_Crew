@@ -88,7 +88,7 @@ export class ProjectService {
     const warnings: string[] = [];
     if (!gitStatus.headSha) {
       warnings.push(
-        "Repository has no commit yet. Create an initial commit before starting tasks.",
+        "Repository has no commit yet: tasks work in this folder; an isolated workspace needs a first commit.",
       );
     }
     return { project, gitStatus, warnings };
@@ -132,10 +132,12 @@ export class ProjectService {
 
     const warnings: string[] = [];
     if (!gitStatus.isGitRepo) {
-      warnings.push("Directory is not a Git repository. Initialize Git before starting tasks.");
+      warnings.push(
+        "Not a Git repository: tasks work in this folder, where Kith keeps no copy. An isolated workspace needs Git; initialize it later from the project page.",
+      );
     } else if (!gitStatus.headSha) {
       warnings.push(
-        "Repository has no commit yet. Create an initial commit before starting tasks.",
+        "Repository has no commit yet: tasks work in this folder; an isolated workspace needs a first commit.",
       );
     }
     if (gitStatus.dirty) {

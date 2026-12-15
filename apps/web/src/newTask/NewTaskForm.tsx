@@ -240,12 +240,28 @@ export function NewTaskForm({
         <p className="warn-text">Select at least one allowed worker in How it runs.</p>
       ) : null}
       {state.projectProblem.ok || step === 1 ? null : (
-        <ProjectProblem
-          problem={state.projectProblem}
-          busy={state.gitBusy}
-          onInitializeGit={() => void state.initializeGit()}
-        />
+        <ProjectProblem problem={state.projectProblem} />
       )}
+      {state.gitMissing === "repository" || state.gitMissing === "commit" ? (
+        <div className="warn-text project-problem" role="status">
+          <span className="error-message">
+            <strong>In the folder only: </strong>
+            {state.gitMissing === "repository"
+              ? "This project's folder is not a Git repository"
+              : "This project's Git repository has no commits yet"}
+            , so tasks work in the folder, where Kith keeps no copy. An isolated workspace needs Git
+            and a first commit; initializing makes them, and your files stay as they are.
+          </span>
+          <button
+            type="button"
+            className="ghost small"
+            disabled={state.gitBusy}
+            onClick={() => void state.initializeGit()}
+          >
+            Initialize Git
+          </button>
+        </div>
+      ) : null}
       {state.leadNeedsModel && !edit ? (
         <p className="warn-text" role="status">
           This lead agent has no model of its own, and its provider has an allowed model list but no

@@ -195,11 +195,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return payload as T;
 }
 
-/** What Discard would do to an in-place task's folder now, and whether the folder changed after
- * the task's final checks. */
-export interface InPlaceReview {
-  changedSinceChecks: boolean;
-  discard: { restore: string[]; bringBack: string[]; remove: string[] };
+/** What each Git repository in a task's project folder reports now (see the server's
+ * `ReviewService.folderStatus`); "." is the folder itself. */
+export interface FolderStatus {
+  repositories: Array<{ path: string; changed: number; untracked: number }>;
+  gitMissing: boolean;
 }
 
 /** What Discard removes for a task in its own worktree. */
@@ -211,15 +211,6 @@ export interface WorktreeDiscardPreview {
    * null when Kith couldn't check. */
   unplacedProduced?: number | null;
   unplacedBytes?: number | null;
-}
-
-export interface CommitPreview {
-  branch: string | null;
-  blocked: string | null;
-  files: Array<{ path: string; deleted: boolean; mixed: boolean }>;
-  conflicts: Array<{ path: string; deleted: boolean }>;
-  uncommitted: string[];
-  message: string;
 }
 
 export interface LeadContext {
@@ -1031,18 +1022,11 @@ export const api = {
       ...files,
       ...(options?.fromChat ? { fromChat: true } : {}),
     }),
-  keepLead: (
-    id: string,
-    context: LeadContext,
-    commit?: { message: string; choices: Record<string, "include" | "leave"> },
-  ) =>
+  keepLead: (id: string, context: LeadContext) =>
     request<LeadContext["run"]>("POST", `/api/lead/tasks/${id}/keep`, {
       generation: context.run.generation,
       revision: context.run.revision,
-      ...(commit ? { commit } : {}),
     }),
-  commitPreview: (id: string) =>
-    request<CommitPreview>("GET", `/api/lead/tasks/${id}/commit-preview`),
   workerActivity: (id: string, attemptId: string) =>
     request<{ message: TaskMessage | null; events: EventEnvelope[] }>(
       "GET",
@@ -1114,8 +1098,7 @@ export const api = {
     request<LeadContext["run"]>("POST", `/api/lead/tasks/${id}/permission`, { permissionLevel }),
   cancelLead: (id: string) =>
     request<LeadContext["run"]>("POST", `/api/lead/tasks/${id}/cancel`, {}),
-  inPlaceReview: (id: string) =>
-    request<InPlaceReview>("GET", `/api/lead/tasks/${id}/in-place-review`),
+  folderStatus: (id: string) => request<FolderStatus>("GET", `/api/lead/tasks/${id}/folder-status`),
   discardPreview: (id: string) =>
     request<WorktreeDiscardPreview>("GET", `/api/lead/tasks/${id}/discard-preview`),
   discardLead: (id: string) =>

@@ -76,7 +76,6 @@ import {
   ignoredFiles,
   placeProduced,
   sameContent,
-  sinceBaseline,
   unplacedOutputs,
 } from "./orchestration/produced-files.js";
 import { folderContinuesIn } from "./orchestration/rework.js";
@@ -1091,13 +1090,12 @@ export async function createApp(
     const project = projects.getProject(task.projectId);
     const workspace = coordinator.context(taskId)?.workspace;
     if (!workspace?.path || !existsSync(workspace.path)) return null;
+    // A task in the folder: its files are the folder's, and Kith reads no Git there.
+    if (workspace.kind === "project") return null;
     if (carry) await carryLeftovers(taskId, workspace.path);
     const git = coordinator.workspace.git;
     const found = await ignoredFiles(git, workspace.path);
-    const inPlace = workspace.kind === "project";
-    const files = inPlace
-      ? sinceBaseline(coordinator.workspace.producedBaselineFile(taskId), found.files)
-      : found.files;
+    const files = found.files;
     // Still only in a worker's copy: listed with where it is, never dropped from view.
     const notCarried = (coordinator.workflows.get(taskId)?.workers ?? []).flatMap((worker) =>
       (worker.produced?.notCarried ?? []).map((entry) => ({
@@ -1106,19 +1104,17 @@ export async function createApp(
       })),
     );
     return {
-      kind: inPlace ? ("project" as const) : ("worktree" as const),
+      kind: "worktree" as const,
       folder: workspace.path,
       notCarried,
       all: files,
       files: files.map((file) => {
         const target = join(project.canonicalPath, file.path);
-        const destination = inPlace
-          ? ("here" as const)
-          : !existsSync(target)
-            ? ("new" as const)
-            : sameContent(join(workspace.path, file.path), target)
-              ? ("same" as const)
-              : ("different" as const);
+        const destination = !existsSync(target)
+          ? ("new" as const)
+          : sameContent(join(workspace.path, file.path), target)
+            ? ("same" as const)
+            : ("different" as const);
         return { path: file.path, size: file.size, destination, cache: cacheFolderOf(file.path) };
       }),
     };
@@ -1413,29 +1409,20 @@ export async function createApp(
     );
   });
   router.post("/api/lead/tasks/:id/keep", async ({ res, params, body }) => {
+    // Strict: a request to commit (as before folder-first tasks) is refused, not ignored.
     const input = parse(
-      z.object({
+      z.strictObject({
         generation: z.number().int().positive(),
         revision: z.number().int().nonnegative(),
-        commit: z
-          .object({
-            message: z.string().trim().min(1).max(10000),
-            choices: z.record(z.string(), z.enum(["include", "leave"])).default({}),
-          })
-          .optional(),
       }),
       body,
     );
     if (!leadStore.get(params.id!))
       throw new HarnessError("NOT_FOUND", "Supervisor workflow not found.");
-    sendJson(
-      res,
-      200,
-      await coordinator.keep(params.id!, input.generation, input.revision, input.commit),
-    );
+    sendJson(res, 200, await coordinator.keep(params.id!, input.generation, input.revision));
   });
-  router.get("/api/lead/tasks/:id/commit-preview", async ({ res, params }) => {
-    sendJson(res, 200, await coordinator.commitPreview(params.id!));
+  router.get("/api/lead/tasks/:id/folder-status", async ({ res, params }) => {
+    sendJson(res, 200, await review.folderStatus(params.id!));
   });
   router.post("/api/lead/tasks/:id/close-no-changes", async ({ res, params, body }) => {
     const input = parse(z.strictObject({ resultId: z.string().min(1).max(128) }), body);
@@ -1461,9 +1448,6 @@ export async function createApp(
   router.post("/api/lead/tasks/:id/cancel", async ({ res, params }) => {
     sendJson(res, 200, await coordinator.stop(params.id!, true));
   });
-  router.get("/api/lead/tasks/:id/in-place-review", async ({ res, params }) => {
-    sendJson(res, 200, await coordinator.inPlaceReview(params.id!));
-  });
   /** What Discard removes: the folder, the branch and its commits, and produced files (not tool
    * caches) that never reached the project. */
   router.get("/api/lead/tasks/:id/discard-preview", async ({ res, params }) => {
@@ -1484,12 +1468,14 @@ export async function createApp(
       unplacedBytes: unplaced.bytes,
     });
   });
-  /** In place: restore the project folder. In a worktree: cancel, then remove the task's
-   * worktree and delete its branch. */
+  /** Cancel, then remove the task's worktree and delete its branch (an isolated task only). */
   router.post("/api/lead/tasks/:id/discard", async ({ res, params }) => {
     const taskId = params.id!;
-    if (coordinator.context(taskId)?.workspace?.kind !== "isolated")
-      return sendJson(res, 200, await coordinator.discard(taskId));
+    if (coordinator.context(taskId)?.workspace?.kind === "project")
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "A task in the project folder can't be discarded: Kith keeps no copy of the folder. Cancel the task; its changes stay in the folder, and Git there can undo them.",
+      );
     await review.discardPreview(taskId);
     const run = await coordinator.stop(taskId, true);
     await review.discardWorktree(taskId);

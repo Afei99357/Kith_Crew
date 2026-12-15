@@ -15,6 +15,7 @@ import {
 } from "./PageFields.js";
 import { ProjectProblem } from "./ProjectProblem.js";
 import { SourceTag } from "./SourceTag.js";
+import { inFolderNotes, isolatedAvailable } from "./steps.js";
 import type { NewTaskState } from "./useNewTaskState.js";
 
 const WORKSPACE_CHOICES: { value: "isolated" | "project"; label: string }[] = [
@@ -120,13 +121,7 @@ export function DescribeStep({
           </Field>
           {several ? null : importMenu}
         </div>
-        {problem.ok || edit ? null : (
-          <ProjectProblem
-            problem={problem}
-            busy={state.gitBusy}
-            onInitializeGit={() => void state.initializeGit()}
-          />
-        )}
+        {problem.ok || edit ? null : <ProjectProblem problem={problem} />}
         {linkedPage && !edit ? (
           <ProjectSuggestionNotes
             notes={state.suggestions}
@@ -187,23 +182,33 @@ export function DescribeStep({
                   type="button"
                   aria-pressed={workspace === choice.value}
                   className={workspace === choice.value ? "active" : ""}
+                  disabled={choice.value === "isolated" && !isolatedAvailable(state.gitMissing)}
+                  title={
+                    choice.value === "isolated" && !isolatedAvailable(state.gitMissing)
+                      ? "An isolated workspace needs Git and a first commit: initialize Git for the project to use one"
+                      : undefined
+                  }
                   onClick={() => state.setWorkspace(choice.value)}
                 >
                   {choice.label}
                 </button>
               ))}
             </div>
-            <small className="muted">
-              {workspace === "isolated"
-                ? "The agent works in its own Git worktree of the project. Your folder isn't changed until you merge."
-                : `The agent edits your real files in ${project?.canonicalPath ?? "the project folder"}. Your own uncommitted changes stay as they are and are left out of the review; don't edit the folder while it runs. Kith never commits; you commit the result yourself or discard it.`}
-            </small>
-            {workspace === "project" ? (
+            {workspace === "isolated" ? (
               <small className="muted">
-                Workers that run at the same time get a short-lived copy of the folder; their
-                changes come back into it when the lead accepts them.
+                The agent works in its own Git worktree of the project. Your folder isn't changed
+                until you merge.
               </small>
-            ) : null}
+            ) : (
+              inFolderNotes(project?.canonicalPath ?? "the project folder", {
+                git: state.gitMissing,
+                dirty: state.dirty,
+              }).map((line) => (
+                <small key={line} className="muted">
+                  {line}
+                </small>
+              ))
+            )}
           </fieldset>
           {workspace === "isolated" ? (
             <label className="row starting-from">

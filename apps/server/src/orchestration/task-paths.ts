@@ -7,6 +7,7 @@ import {
   existsSync,
   lstatSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   statSync,
@@ -205,6 +206,83 @@ export function scanTree(root: string, matches: (name: string) => boolean): Tree
     }
   }
   return { found, complete };
+}
+
+/** Whether a name is Git's folder (`.git`; any case, as a case-insensitive disk treats it). */
+const isGitFolderName = (name: string) => name.toLowerCase() === ".git";
+
+/**
+ * Every `.git` under `root` (its own included), at any depth: a repository's folder, a linked
+ * worktree's or submodule's `.git` file, or a link. The same walk as `scanTree`: links are not
+ * followed and a `.git` is not entered.
+ */
+export function gitFolders(root: string): TreeScan {
+  return scanTree(root, isGitFolderName);
+}
+
+/**
+ * The Git folders of a repository: where `<repo>/.git` leads (the folder itself, a link's target,
+ * or a `.git` file's `gitdir:`), and that folder's `commondir` when it has one (a linked
+ * worktree's hooks and config live there). Empty when there is none (no `.git`, or a `.GIT` on a
+ * case-sensitive disk, which Git does not read).
+ */
+export function gitDirs(repo: string): string[] {
+  const dotGit = join(repo, ".git");
+  const stat = lstatSync(dotGit, { throwIfNoEntry: false });
+  let dir: string | null = null;
+  try {
+    if (stat?.isDirectory()) dir = dotGit;
+    else if (stat?.isSymbolicLink()) dir = realpathSync(dotGit);
+    else if (stat?.isFile()) {
+      const target = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
+      if (target) dir = resolve(repo, target);
+    }
+  } catch {
+    return [];
+  }
+  if (!dir || lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() !== true) return [];
+  const dirs = [dir];
+  try {
+    const common = readFileSync(join(dir, "commondir"), "utf8").trim();
+    const commonDir = resolve(dir, common);
+    if (common && lstatSync(commonDir, { throwIfNoEntry: false })?.isDirectory())
+      dirs.push(commonDir);
+  } catch {}
+  return dirs;
+}
+
+/**
+ * The files of a repository's Git folders (`gitDirs`) that make Git run code or change what it
+ * does: every hook (not the samples), the config, and a non-empty attributes file (an empty one
+ * is what none means to Git, and the sandbox makes one).
+ */
+export function gitInternalFiles(repo: string): string[] {
+  return [...new Set(gitDirs(repo).flatMap(gitDirInternalFiles))].sort();
+}
+
+function gitDirInternalFiles(dotGit: string): string[] {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      // Git never runs a sample (`pre-commit.sample`).
+      else if (!entry.name.endsWith(".sample")) files.push(full);
+    }
+  };
+  walk(join(dotGit, "hooks"));
+  const config = join(dotGit, "config");
+  if (lstatSync(config, { throwIfNoEntry: false })) files.push(config);
+  const attributes = join(dotGit, "info", "attributes");
+  const stat = lstatSync(attributes, { throwIfNoEntry: false });
+  if (stat && !(stat.isFile() && stat.size === 0)) files.push(attributes);
+  return files;
 }
 
 /**

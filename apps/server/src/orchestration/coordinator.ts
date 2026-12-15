@@ -137,6 +137,7 @@ import {
 import { performSession } from "./workflow-session.js";
 import {
   emptyWorkflow,
+  isPlain,
   type WorkerRecord,
   type WorkflowState,
   WorkflowStore,
@@ -1648,6 +1649,33 @@ export class TaskCoordinator {
     const project = this.repos.getProject(task.projectId)!;
     const run = this.requireRun(taskId);
     const current = this.workflows.get(taskId)!;
+    if (run.policy.workspace === "project") {
+      // In the folder: a prerequisite that also worked there left its work in the files, and the
+      // workflow's ordering is the guarantee. One that committed elsewhere (an isolated task
+      // merged into a branch) must be in what the folder has checked out (read-only Git).
+      for (const id of after) {
+        const completion = this.repos.getTask(id)?.completion;
+        const sha =
+          completion?.kind === "merged"
+            ? completion.head
+            : completion?.kind === "kept"
+              ? completion.commit
+              : null;
+        if (!sha) continue;
+        const contained = await this.workspace.git.run(project.canonicalPath, [
+          "merge-base",
+          "--is-ancestor",
+          sha,
+          "HEAD",
+        ]);
+        if (contained.code !== 0)
+          throw new HarnessError(
+            "VALIDATION_ERROR",
+            `The prerequisite's work${completion?.kind === "merged" && completion.branch ? ` (merged into ${completion.branch})` : ""} is not in your project folder: check out a branch that has it, then start this task.`,
+          );
+      }
+      return this.start(taskId, "", { viaWorkflow: true });
+    }
     const prerequisite: WorkflowPrerequisites = { heads: [] };
     const requireTree = (tree: NonNullable<WorkflowPrerequisites["tree"]>) => {
       const existing = prerequisite.tree;
@@ -1677,7 +1705,8 @@ export class TaskCoordinator {
           break;
         case "kept":
           if (completion.tree && completion.repository) {
-            if (!completion.committed && run.policy.workspace !== "project")
+            // (This task is isolated: a task in the folder started above.)
+            if (!completion.committed)
               throw new HarnessError(
                 "VALIDATION_ERROR",
                 "The prerequisite's uncommitted changes are only available in the project folder.",
@@ -1689,10 +1718,12 @@ export class TaskCoordinator {
             });
           } else if (completion.commit) {
             prerequisite.heads.push(completion.commit);
-          } else
+          }
+          // A task in the folder keeps its changes there, uncommitted and with no snapshot.
+          else
             throw new HarnessError(
               "VALIDATION_ERROR",
-              "The prerequisite has no saved snapshot of its kept changes.",
+              "The prerequisite's changes are uncommitted changes in the project folder: run this task in the project folder too, or commit them first.",
             );
           break;
         case "already_satisfied": {
@@ -2071,30 +2102,38 @@ export class TaskCoordinator {
         if (action.unchecked) value.protectedScanAccepted = true;
       });
     else if (worker) {
-      if (!worker.worktreePath || !worker.inputSha)
-        throw new HarnessError(
-          "RECOVERY_REQUIRES_ATTENTION",
-          `Kith can't discard ${files.join(", ")}: the worker's folder or starting commit is no longer recorded. Approve them, or cancel the task.`,
+      // In the folder the worker wrote the folder itself: its protected files go back from the
+      // copies recorded when the task started, as the task's own do.
+      if (isPlain(state.workspace))
+        await this.workspace.discardProtectedFiles(taskId, state, files);
+      else {
+        if (!worker.worktreePath || !worker.inputSha)
+          throw new HarnessError(
+            "RECOVERY_REQUIRES_ATTENTION",
+            `Kith can't discard ${files.join(", ")}: the worker's folder or starting commit is no longer recorded. Approve them, or cancel the task.`,
+          );
+        const git = this.workspace.git;
+        await git.restoreSnapshot(worker.worktreePath, worker.inputSha, files);
+        // The worker's worktree started with no ignored files.
+        await this.workspace.discardIgnoredProtected(worker.worktreePath, {}, files);
+        // Restored or removed: changes to tracked files (a new file that was never committed is
+        // simply gone from the folder).
+        await commitTracked(
+          git,
+          worker.worktreePath,
+          this.repos.gitWriteLevel(taskId),
+          `Discard ${files.join(", ")}`,
         );
-      const git = this.workspace.git;
-      await git.restoreSnapshot(worker.worktreePath, worker.inputSha, files);
-      // The worker's worktree started with no ignored files.
-      await this.workspace.discardIgnoredProtected(worker.worktreePath, {}, files);
-      // Restored or removed: changes to tracked files (a new file that was never committed is
-      // simply gone from the folder).
-      await commitTracked(
-        git,
-        worker.worktreePath,
-        this.repos.gitWriteLevel(taskId),
-        `Discard ${files.join(", ")}`,
-      );
-      worker.sourceSha = (await git.runOrThrow(worker.worktreePath, ["rev-parse", "HEAD"])).trim();
-      await this.workspace.capture(worker);
-      this.workflows.mutate(taskId, run.generation, (value) => {
-        const entry = value.workers.find((item) => item.input.id === worker.input.id)!;
-        entry.sourceSha = worker.sourceSha;
-        entry.snapshot = worker.snapshot;
-      });
+        worker.sourceSha = (
+          await git.runOrThrow(worker.worktreePath, ["rev-parse", "HEAD"])
+        ).trim();
+        await this.workspace.capture(worker);
+        this.workflows.mutate(taskId, run.generation, (value) => {
+          const entry = value.workers.find((item) => item.input.id === worker.input.id)!;
+          entry.sourceSha = worker.sourceSha;
+          entry.snapshot = worker.snapshot;
+        });
+      }
     } else await this.workspace.discardProtectedFiles(taskId, state, files);
     this.event(taskId, approve ? "protected_files_approved" : "protected_files_discarded", {
       files,
@@ -2110,7 +2149,10 @@ export class TaskCoordinator {
       const left = await this.commitStepWork(taskId, action.stepId);
       if (needsProtectedDecision(left))
         throw new HarnessError("VALIDATION_ERROR", protectedFilesMessage(left));
-      const fingerprint = await this.workspace.fingerprint(state.workspace!.path);
+      const fingerprint = await this.workspace.fingerprint(
+        state.workspace!.path,
+        isPlain(state.workspace!),
+      );
       this.workflows.mutate(taskId, run.generation, (value) => {
         value.workspace!.fingerprint = fingerprint;
       });
@@ -2213,6 +2255,8 @@ export class TaskCoordinator {
    */
   async commitStepWork(taskId: string, stepId: string | null): Promise<ProtectedChanges> {
     const state = this.workflows.get(taskId)!;
+    // In the folder nothing is committed: the step's work is the folder's files.
+    if (isPlain(state.workspace)) return this.endLeadSessionGit(taskId);
     const cwd = state.workspace!.path;
     const git = this.workspace.git;
     const merging = (await git.run(cwd, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code === 0;
@@ -2838,7 +2882,10 @@ export class TaskCoordinator {
   private async checksFresh(taskId: string): Promise<boolean> {
     const state = this.workflows.get(taskId)!;
     if (state.verification.status === "not_run" || !state.workspace) return false;
-    const current = await this.workspace.contentFingerprint(state.workspace.path);
+    const current = await this.workspace.contentFingerprint(
+      state.workspace.path,
+      isPlain(state.workspace),
+    );
     return state.verification.contentFingerprint === current;
   }
   /**
@@ -3100,9 +3147,14 @@ export class TaskCoordinator {
       }
       this.unhold(taskId, (other) => other !== key);
     }
+    // A no-VCS task's workers run in the project folder itself (their folder is set when the
+    // session starts): the writer lock on it is what keeps them one at a time, so it is taken
+    // here, like every other writing session's.
     const path =
       role === "worker"
-        ? state.workers.find((worker) => worker.input.id === workerId)?.worktreePath
+        ? isPlain(state.workspace!)
+          ? state.workspace!.path
+          : state.workers.find((worker) => worker.input.id === workerId)?.worktreePath
         : state.workspace!.path;
     if (
       role !== "supervisor" &&
@@ -3545,18 +3597,9 @@ export class TaskCoordinator {
   verify(execution: Execution) {
     return verifyCompletion(this, execution);
   }
-  /** Finishes an in-place task: its changes are
-   * already in the project folder. With `commit`, exactly what the task changed is committed
-   * to the current branch first (see `GitService.commitPlan`); `choices` settles every path
-   * whose task edits could not be separated from the user's own. A failed commit changes
-   * nothing and the task stays in review. Then the baseline snapshot is dropped and the folder
-   * is free for the next in-place task. */
-  async keep(
-    taskId: string,
-    generation: number,
-    revision: number,
-    commit?: { message: string; choices: Record<string, "include" | "leave"> },
-  ) {
+  /** Finishes a task in the project folder: its changes are there already, and Kith commits
+   * nothing (design: 2026-12-15-folder-first-tasks). The folder is free for the next task. */
+  async keep(taskId: string, generation: number, revision: number) {
     const run = this.requireRun(taskId);
     const state = this.workflows.get(taskId);
     if (state?.workspace?.kind !== "project" || state.completion?.kind === "already_satisfied")
@@ -3576,64 +3619,30 @@ export class TaskCoordinator {
         "INVALID_STATE_TRANSITION",
         "Approving requires the current settled review revision.",
       );
-    // Checked first: a detached HEAD would otherwise surface as an unexplained folder change.
-    const plan = commit ? await this.workspace.commitPlan(state.workspace) : null;
-    if (plan?.blocked) throw new HarnessError("VALIDATION_ERROR", plan.blocked);
-    if (commit) await this.requireProtectedFilesDecided(taskId);
     await this.workspace.verify(state);
-    let committed: {
-      sha: string;
-      paths: string[];
-      branch: string | null;
-    } | null = null;
-    if (commit && plan) {
-      const undecided = plan.conflicts.filter((file) => !commit.choices[file.path]);
-      if (undecided.length)
-        throw new HarnessError(
-          "VALIDATION_ERROR",
-          `Choose whether to include your own edits for: ${undecided.map((file) => file.path).join(", ")}.`,
-          false,
-          { conflicts: undecided.map((file) => file.path) },
-        );
-      const files = [
-        ...plan.files,
-        ...plan.conflicts.filter((file) => commit.choices[file.path] === "include"),
-      ];
-      if (files.length)
-        committed = {
-          sha: await this.workspace.git.commitEntries(plan.root, files, commit.message),
-          paths: files.map((file) => file.path),
-          branch: plan.branch,
-        };
-    }
-    const snapshot = await this.workspace.baselineSnapshot(state.workspace);
     const task = this.repos.completeTask(
       taskId,
       ["awaiting_review"],
       {
         kind: "kept",
-        commit: committed?.sha ?? null,
+        commit: null,
         repository: state.workspace.commonDir,
         path: state.workspace.path,
-        tree: snapshot.tree,
-        committed: snapshot.committedTree !== null,
+        tree: "",
+        committed: false,
       },
-      committed
-        ? `Committed ${committed.sha.slice(0, 7)}: ${committed.paths.length === 1 ? "1 file" : `${committed.paths.length} files`}`
-        : commit
-          ? "Nothing new to commit: the task's changes were already committed"
-          : "Changes left uncommitted in your folder",
+      "Changes left uncommitted in your folder",
     );
     await this.workspace.forgetBaseline(taskId, state.workspace);
     this.workflows.releaseTask(taskId);
     this.event(taskId, "in_place_changes_kept", {
       workspace: state.workspace.kind,
-      committed,
+      committed: null,
     });
     this.events.append("task.changes_kept", {
       taskId,
       projectId: task.projectId,
-      payload: { commitSha: committed?.sha ?? null },
+      payload: { commitSha: null },
     });
     void this.pump();
     return this.core.get(taskId)!;
@@ -3809,54 +3818,6 @@ export class TaskCoordinator {
     }
   }
 
-  /** For "Approve & commit": what would be committed and to which branch, read-only. */
-  async commitPreview(taskId: string) {
-    const state = this.workflows.get(taskId);
-    if (state?.workspace?.kind !== "project")
-      throw new HarnessError(
-        "INVALID_STATE_TRANSITION",
-        "Only a task working directly in your project folder commits from here.",
-      );
-    const plan = await this.workspace.commitPlan(state.workspace);
-    const describe = (file: { path: string; entry: unknown }) => ({
-      path: file.path,
-      deleted: file.entry === null,
-    });
-    return {
-      branch: plan.branch,
-      blocked: plan.blocked,
-      files: plan.files.map((file) => ({
-        ...describe(file),
-        mixed: file.mixed,
-      })),
-      conflicts: plan.conflicts.map(describe),
-      uncommitted: plan.uncommitted,
-      message: `Kith task: ${this.repos.getTask(taskId)!.title}`,
-    };
-  }
-  /** Whether the folder's content differs from what the task's final checks saw. A record from
-   * before content fingerprints existed counts as different. */
-  private async changedSinceChecks(state: WorkflowState): Promise<boolean> {
-    const recorded = state.verification.contentFingerprint;
-    if (!recorded || !state.workspace) return true;
-    return (await this.workspace.contentFingerprint(state.workspace.path)) !== recorded;
-  }
-  /** For the review of an in-place task: whether the folder changed after the checks, and exactly
-   * what Discard would do to it now. Read-only. */
-  async inPlaceReview(taskId: string) {
-    const state = this.workflows.get(taskId);
-    if (state?.workspace?.kind !== "project")
-      throw new HarnessError(
-        "INVALID_STATE_TRANSITION",
-        "Only a task working directly in your project folder has an in-place review.",
-      );
-    await this.workspace.verify(state);
-    const [changedSinceChecks, discard] = await Promise.all([
-      this.changedSinceChecks(state),
-      this.workspace.discardPreview(state.workspace),
-    ]);
-    return { changedSinceChecks, discard };
-  }
   respond(interactionId: string, reply: InteractionResponse) {
     const interaction = this.repos.getInteraction(interactionId);
     const execution = [...this.executions.values()].find((entry) =>
@@ -3901,16 +3862,6 @@ export class TaskCoordinator {
   }
   /** Cancels an in-place task and puts the project folder back exactly as it was when the task
    * started; the user's own uncommitted work and ignored files are kept. */
-  async discard(taskId: string) {
-    const state = this.workflows.get(taskId);
-    if (state?.workspace?.kind !== "project")
-      throw new HarnessError(
-        "INVALID_STATE_TRANSITION",
-        "Only a task working directly in your project folder can be discarded here.",
-      );
-    await this.workspace.verify(state);
-    return this.stop(taskId, true, true);
-  }
   private jobWatch: NodeJS.Timeout | undefined;
   /** Follow the long jobs workers started (phase 2), also those that outlived a restart. */
   watchJobs(intervalMs = 3000) {
@@ -4237,7 +4188,7 @@ export class TaskCoordinator {
     if (!job) throw new HarnessError("NOT_FOUND", "Job not found.");
     return readJobLog(job.folder, { ...range, complete: job.state !== "running" });
   }
-  async stop(taskId: string, cancel = false, discard = false) {
+  async stop(taskId: string, cancel = false) {
     const run = this.requireRun(taskId);
     if (run.phase === "done")
       throw new HarnessError("INVALID_STATE_TRANSITION", "This task is already closed.");
@@ -4286,7 +4237,7 @@ export class TaskCoordinator {
       }
     if (state.workspace && existsSync(state.workspace.path))
       state.workspace.fingerprint = await this.workspace
-        .fingerprint(state.workspace.path)
+        .fingerprint(state.workspace.path, isPlain(state.workspace))
         .catch(() => state.workspace!.fingerprint);
     this.workflows.transaction(() => {
       // Running attempts end here; the next start replaces them.
@@ -4298,17 +4249,6 @@ export class TaskCoordinator {
       if (cancel) closeQuestions(state, new Date().toISOString());
       this.workflows.save(taskId, state);
     });
-    if (discard) {
-      // Restore while the folder is still this task's, so no other task starts on it meanwhile.
-      const paths = await this.workspace.discard(taskId, state.workspace!);
-      this.repos.transitionTask(taskId, ["cancelled"], "cancelled", {
-        lastResultSummary:
-          "Folder restored. Your project folder is back to how it was before this task started.",
-      });
-      this.event(taskId, "in_place_changes_discarded", {
-        paths: paths.slice(0, 200),
-      });
-    }
     if (cancel) this.workflows.releaseTask(taskId);
     else
       this.taskStatus(

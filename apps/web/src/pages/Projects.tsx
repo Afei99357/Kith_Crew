@@ -314,6 +314,13 @@ export function ProjectDetail({
           ) : (
             <p className="muted">Checking repository…</p>
           )}
+          {gitStatus && !gitStatus.isGitRepo ? (
+            <p className="muted small">
+              Not a Git repository: tasks work in this folder, where Kith keeps no copy. An isolated
+              workspace needs Git; initializing it makes one possible, and your files stay as they
+              are.
+            </p>
+          ) : null}
           {!gitStatus?.isGitRepo || !gitStatus?.headSha ? (
             <button type="button" className="ghost" disabled={busy} onClick={initializeGit}>
               Initialize Git + initial commit
