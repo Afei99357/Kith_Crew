@@ -120,6 +120,7 @@ import {
 } from "./task-paths.js";
 import { type UsageLimit, usageLimitOf } from "./usage-limit.js";
 import {
+  isNoVcs,
   leadJobOwner,
   taskFolders,
   type WorkerRecord,
@@ -183,7 +184,9 @@ export async function performSession(host: TaskCoordinator, execution: Execution
   if (state.workspace!.kind === "project") {
     if (!host.workflows.acquire(`workspace:${cwd}`, taskId, `checkout:${taskId}`))
       throw new Error("Project checkout is owned by another task.");
-    if ((await host.workspace.fingerprint(cwd)) !== state.workspace!.fingerprint)
+    if (
+      (await host.workspace.fingerprint(cwd, state.workspace!.vcs)) !== state.workspace!.fingerprint
+    )
       throw new Error(
         "Project checkout changed outside this task. Automation stopped; changes were preserved.",
       );
@@ -279,9 +282,12 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     mergeStep?.mergeFrom ??
     conflicted?.sourceSha ??
     (worker?.rework?.merge ? (worker.rework.sha ?? undefined) : undefined);
-  const mergeNote = mergeFrom
-    ? await startKithMerge(host.workspace.git, cwd, mergeFrom, host.repos.gitWriteLevel(taskId))
-    : "";
+  // A no-VCS task has no Git to merge anything with: the merge a step named simply does not
+  // happen (the plan should not name one).
+  const mergeNote =
+    mergeFrom && !isNoVcs(state.workspace!)
+      ? await startKithMerge(host.workspace.git, cwd, mergeFrom, host.repos.gitWriteLevel(taskId))
+      : "";
   const selection = host.agents.modelAccess.resolve(
     host.selection(taskId, workerId),
     task.projectId,
@@ -311,7 +317,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     throw new Error(
       "Lead implementation requires a clean integration workspace before an internal checkpoint. Existing changes were preserved.",
     );
-  const baseline = await host.workspace.fingerprint(cwd);
+  const baseline = await host.workspace.fingerprint(cwd, state.workspace!.vcs);
   if (!host.current(execution)) return;
   // A writing session records the level it starts under (the lead's planning turns are always
   // read-only): Kith's git writes and the timeline use it, and the agent hears of a change.
@@ -346,10 +352,14 @@ export async function performSession(host: TaskCoordinator, execution: Execution
   /**
    * Whether this session commits its own work (design 2026-12-06): a writing session in Kith's
    * own folder (a worker's, or the task's for the lead's own step). Not in the user's checkout,
-   * and not for a step that finishes a merge Kith started (Kith commits that merge).
+   * not for a step that finishes a merge Kith started (Kith commits that merge), and never in a
+   * no-VCS task: there is no repository to commit to.
    */
   const commitsOwnWork =
-    !limits.readOnly && !mergeFrom && (workerId !== null || state.workspace!.kind === "isolated");
+    !limits.readOnly &&
+    !mergeFrom &&
+    !isNoVcs(state.workspace!) &&
+    (workerId !== null || state.workspace!.kind === "isolated");
   // An earlier session of this step that never ended normally (Kith restarted, the session
   // crashed) may have committed in its own Git folder: those commits are the step's, taken in
   // before this session starts, so a restart loses nothing.
@@ -457,13 +467,15 @@ export async function performSession(host: TaskCoordinator, execution: Execution
   const developerInstructions = [
     project.harnessInstructions,
     "Kith owns orchestration. Do not spawn subagents, create external tasks, push, merge, reset, clean, stash, or switch branches. Work in the supplied workspace.",
-    inPlace
-      ? "This is the user's checkout. Do not commit; existing user files must be preserved."
-      : commitsOwnWork
-        ? "Commit your work with git, as a developer would: `git add` only the files that are part of it (not caches, build output or logs), then `git commit` with a short message saying what you did. Commit before you report: what you leave uncommitted is not part of your result. Do not push, merge, reset, stash or switch branches."
-        : mergeFrom
-          ? "Kith commits this merge when you report; do not commit yourself."
-          : "Kith creates internal worker commits; do not commit yourself.",
+    isNoVcs(state.workspace!)
+      ? "This project folder is not a Git repository: edit files directly in the workspace, and do not run git commands. Your changes are the result as they are: Kith cannot diff, commit or undo them."
+      : inPlace
+        ? "This is the user's checkout. Do not commit; existing user files must be preserved."
+        : commitsOwnWork
+          ? "Commit your work with git, as a developer would: `git add` only the files that are part of it (not caches, build output or logs), then `git commit` with a short message saying what you did. Commit before you report: what you leave uncommitted is not part of your result. Do not push, merge, reset, stash or switch branches."
+          : mergeFrom
+            ? "Kith commits this merge when you report; do not commit yourself."
+            : "Kith creates internal worker commits; do not commit yourself.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -693,7 +705,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
   };
   /** The step this attempt works on, and its files before it, to spot a retry that changed nothing. */
   const stepId = workerId ? (worker!.input.stepIds?.[0] ?? workerId) : state.stepId;
-  const contentBefore = await host.workspace.contentFingerprint(cwd);
+  const contentBefore = await host.workspace.contentFingerprint(cwd, state.workspace!.vcs);
   /** Whether this unfinished attempt needs the user, and records how it ended otherwise. */
   /** The step as the user sees it in the plan ("step 2"). */
   const stepLabel = (): string | undefined => {
@@ -743,7 +755,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
     const previous = host.workflows.get(taskId)!.lastStepOutcome?.[stepId];
     // What this try changed; a new assignment starting from the same task code that writes the
     // same files gets the same result.
-    const result = await host.workspace.contentFingerprint(cwd);
+    const result = await host.workspace.contentFingerprint(cwd, state.workspace!.vcs);
     if (previous?.outcome === outcome && (result === contentBefore || result === previous.result))
       // Sent back for a place Kith never opens and refused it again: the stop names that place.
       return kithNote
@@ -1067,7 +1079,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
           rejected(lastCommandError, input);
           throw new CommandError("INVALID_COMMAND", lastCommandError, parsed.error.issues);
         }
-        if ((await host.workspace.fingerprint(cwd)) !== baseline)
+        if ((await host.workspace.fingerprint(cwd, state.workspace!.vcs)) !== baseline)
           throw new CommandError(
             "NOT_READY",
             "Read-only supervisor modified files; preserve them and request human input.",
@@ -1875,7 +1887,9 @@ export async function performSession(host: TaskCoordinator, execution: Execution
         ? `Kith note: the user allowed ${granted} after your report. It is available now: run again what was blocked (do not report the same blocker without retrying it).\n\n`
         : "",
       switchedFrom
-        ? `Kith note: the previous worker (${host.agents.enabled(task.projectId).find((agent) => agent.id === switchedFrom)?.name ?? switchedFrom}) reached its usage limit, so Kith handed this step to you. Its changes so far are in this worktree: check \`git status\` and \`git diff\` to see what is done, then continue the step.\n\n`
+        ? isNoVcs(state.workspace!)
+          ? `Kith note: the previous worker (${host.agents.enabled(task.projectId).find((agent) => agent.id === switchedFrom)?.name ?? switchedFrom}) reached its usage limit, so Kith handed this step to you. Its changes so far are in this folder: look at the files to see what is done, then continue the step.\n\n`
+          : `Kith note: the previous worker (${host.agents.enabled(task.projectId).find((agent) => agent.id === switchedFrom)?.name ?? switchedFrom}) reached its usage limit, so Kith handed this step to you. Its changes so far are in this worktree: check \`git status\` and \`git diff\` to see what is done, then continue the step.\n\n`
         : "",
     ].join("");
     const helperText = helperInstructions(policy);
@@ -2068,7 +2082,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
             "Repeated acknowledged commands made no workflow progress. Human input is required.",
           );
       }
-      if ((await host.workspace.fingerprint(cwd)) !== baseline)
+      if ((await host.workspace.fingerprint(cwd, state.workspace!.vcs)) !== baseline)
         throw new Error(
           state.workspace!.kind === "project"
             ? "Files in your project folder changed while the lead was only reading (by you, another program, or the lead). Nothing was undone; the task stopped. Check the changes, then resume."
@@ -2158,10 +2172,11 @@ export async function performSession(host: TaskCoordinator, execution: Execution
         text: workerReport.summary,
         payload: { workerReport: workerReport },
       });
-      await finishKithMerge(host.workspace.git, cwd);
+      if (!isNoVcs(state.workspace!)) await finishKithMerge(host.workspace.git, cwd);
       if (!host.current(execution)) return;
       const kept = await host.workspace.keep(taskId, worker!, `Kith worker ${workerId}`);
-      if (!kept.headSha)
+      // A no-VCS worker's work is in the project folder already: there is no commit to keep.
+      if (!kept.headSha && !isNoVcs(state.workspace!))
         throw new Error(
           `Kith could not keep the worker's result: ${kept.error ?? "unknown error"}`,
         );
@@ -2205,18 +2220,19 @@ export async function performSession(host: TaskCoordinator, execution: Execution
         );
       const implementationReport = report as ReturnType<typeof StructuredWorkerReportSchema.parse>;
       // A merge Kith started for this step is finished by Kith, whoever implements it.
-      await finishKithMerge(host.workspace.git, cwd);
+      if (!isNoVcs(state.workspace!)) await finishKithMerge(host.workspace.git, cwd);
       if (!host.current(execution)) return;
       // Protected files the user has not approved: the step's work stays uncommitted until
       // they answer (the step itself is done; see answerProtectedFiles).
       const protectedFiles = await host.commitStepWork(taskId, state.stepId);
       if (
         state.workspace!.kind === "project" &&
+        !isNoVcs(state.workspace!) &&
         (await host.workspace.git.runOrThrow(cwd, ["rev-parse", "HEAD"])).trim() !==
           state.workspace!.baseSha
       )
         throw new Error("Project HEAD changed during in-place execution. No reset was performed.");
-      const fingerprint = await host.workspace.fingerprint(cwd);
+      const fingerprint = await host.workspace.fingerprint(cwd, state.workspace!.vcs);
       if (!host.current(execution)) return;
       host.workflows.mutate(
         taskId,
@@ -2379,7 +2395,7 @@ export async function performSession(host: TaskCoordinator, execution: Execution
       if (writingMessageId)
         host.transcript.finishAssistant(writingMessageId, "interrupted", reason);
       if (role === "implementation") {
-        const fingerprint = await host.workspace.fingerprint(cwd);
+        const fingerprint = await host.workspace.fingerprint(cwd, state.workspace!.vcs);
         if (!host.current(execution)) return;
         host.workflows.mutate(taskId, generation, (value) => {
           value.workspace!.fingerprint = fingerprint;

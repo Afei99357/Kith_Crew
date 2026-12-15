@@ -58,15 +58,16 @@ async function setup(initializeGit: boolean) {
   return { app, project, create };
 }
 
-describe("lead tasks need Git", () => {
-  it("explains before creating a task in a folder that isn't a repository, in either mode", async () => {
+describe("lead tasks and Git", () => {
+  it("creates a no-Git task for the project folder, and refuses an isolated one", async () => {
     const { app, project, create } = await setup(false);
-    for (const workspace of ["project", "isolated"] as const)
-      expect((await create(workspace)).error).toMatchObject({
-        code: "GIT_NOT_INITIALIZED",
-        message: expect.stringContaining("even when it works in the project folder directly"),
-      });
-    expect(app.repos.listTasks(project.id, true)).toHaveLength(0);
+    // A folder that is not a Git repository runs tasks without Git: in place, untracked.
+    expect(await create("project")).toMatchObject({ status: 201, error: null });
+    expect((await create("isolated")).error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: expect.stringContaining("An isolated workspace needs Git"),
+    });
+    expect(app.repos.listTasks(project.id, true)).toHaveLength(1);
   });
 
   it("explains a repository without commits, and accepts the task once it has one", async () => {

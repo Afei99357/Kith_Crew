@@ -71,7 +71,7 @@ A single agent in a terminal is good at one conversation. Kith adds what that do
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | **Node.js** | 22.18+ in the 22 line, or 23.6+ | 22.18+ in the 22 line, or 23.6+ | Not supported |
-| **Git** | 2.38+ | 2.38+ (Apple's Git from older Command Line Tools is too old: `brew install git`) | |
+| **Git** (only for projects that are Git repositories) | 2.38+ | 2.38+ (Apple's Git from older Command Line Tools is too old: `brew install git`) | |
 | **Sandbox** | `bubblewrap`, `socat` and `ripgrep` | Built in (Seatbelt) | |
 | **Agent CLI** | At least one, signed in | At least one, signed in (Claude Code also needs a sign-in token on macOS: see below) | |
 
@@ -79,7 +79,9 @@ Kith uses Node's built-in SQLite, and its helper processes need type stripping, 
 default from these Node versions. On an older Node, `kithcrew` says so and stops.
 
 Kith checks each merge with `git merge-tree --write-tree`, which Git has had since 2.38. With an
-older Git, Kith says so and stops. Check yours with `git --version`.
+older Git (or none), Kith says so at startup: tasks in Git repositories need one, but a project
+folder that is not a Git repository runs tasks without Git at all. Check yours with
+`git --version`.
 
 Install the sandbox tools on Linux:
 
@@ -227,6 +229,12 @@ You can also fill the form from elsewhere: **Import from ▾ → Linear issue…
   hooks), and **Approve without committing** keeps them in your folder, uncommitted. Only one
   such task runs at a time, and workers need a worktree. Use it for jobs that change data rather
   than code, and back the data up first.
+
+A project folder that is not a Git repository runs tasks **in the folder, without Git**: agents
+edit files in place, workers run one at a time, and review keeps the files as they are. Kith
+commits, diffs, merges and undoes nothing there — no isolated workspace, no change list, no
+Discard. For documents, notes and research folders that is usually what you want. Initialize Git
+for the project (Projects → its Repository panel) to enable the rest; your files stay as they are.
 
 **Following a task:**
 

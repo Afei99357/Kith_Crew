@@ -43,6 +43,8 @@ interface GitContext {
 type ReviewedWorkspace = Pick<Worktree, "path" | "baseSha" | "branch" | "state"> & {
   /** The user's own project folder; `baseSha` is the snapshot taken when the task started. */
   inPlace?: true;
+  /** How the task's folder tracks changes: `"none"` when it is not a Git repository. */
+  vcs?: "git" | "none";
 };
 
 /** The changed files from `git diff`/`git show` output with --numstat and with --name-status. */
@@ -143,6 +145,20 @@ export class ReviewService {
   }
 
   async getChangeSet(taskId: string, capture = false): Promise<TaskChangeSet> {
+    if (this.projectWorkspace(taskId)?.vcs === "none")
+      // No Git: there is no baseline to diff against, so there is no changeset to show.
+      return {
+        baseSha: null,
+        headSha: null,
+        branch: null,
+        files: [],
+        commits: [],
+        patch: "",
+        hasChanges: false,
+        warnings: [
+          "This project is not a Git repository: Kith cannot list what a task changed. The task's files are in the project folder.",
+        ],
+      };
     const task = this.getTask(taskId);
     const worktree = this.repos.getWorktreeByTask(taskId) ?? this.projectWorkspace(taskId);
     if (!worktree) {
@@ -315,6 +331,12 @@ export class ReviewService {
   }
 
   async getFilePatch(taskId: string, filePath: string): Promise<DiffFilePatch> {
+    if (this.projectWorkspace(taskId)?.vcs === "none")
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Diffs need Git: this project is not a Git repository, so Kith recorded no changes to show.",
+        false,
+      );
     const context = await this.gitContext(taskId);
     const changeSet = await this.getChangeSet(taskId);
     const file = [...changeSet.files, ...(changeSet.left ?? [])].find(
@@ -370,6 +392,12 @@ export class ReviewService {
   }
 
   async getCommitDetail(taskId: string, sha: string): Promise<CommitDetail> {
+    if (this.projectWorkspace(taskId)?.vcs === "none")
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Commit details need Git: this project is not a Git repository, so the task committed nothing.",
+        false,
+      );
     const context = await this.gitContext(taskId);
     const headRef = context.live ? "HEAD" : context.worktree.branch;
     const saved = this.repos.getChangeSnapshot(taskId);

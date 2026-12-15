@@ -512,6 +512,9 @@ export function TaskWorkspace({
   const planNeed = lead?.needs?.find((item) => item.kind === "plan");
   const approvalPending = planNeed ? planNeed.id.slice("plan:".length) : null;
   const inPlace = lead?.workflow?.workspace?.kind === "project";
+  // A task in a folder that is not a Git repository: Kith recorded no changes to commit, merge
+  // or put back, so review is keeping the files as they are.
+  const noVcs = lead?.workflow?.workspace?.vcs === "none";
   // An in-place task is done when its changes are kept; there was no merge.
 
   const answeredInChat = Boolean(
@@ -1812,13 +1815,14 @@ export function TaskWorkspace({
                               revision={lead?.run.revision ?? 0}
                               meta={meta}
                               requestChanges={requestChanges}
+                              noVcs={noVcs}
                               canKeep={
                                 !busy &&
                                 !active &&
                                 task.status === "awaiting_review" &&
                                 Boolean(lead?.workflow?.reviewReady)
                               }
-                              canDiscard={!busy && !active}
+                              canDiscard={!busy && !active && !noVcs}
                               keep={async (commit) => {
                                 if (lead) await api.keepLead(task.id, lead, commit);
                               }}
@@ -2381,6 +2385,7 @@ function InPlaceReviewControls({
   revision,
   meta,
   requestChanges,
+  noVcs,
   canKeep,
   canDiscard,
   keep,
@@ -2391,6 +2396,8 @@ function InPlaceReviewControls({
   revision: number;
   meta: ReactNode;
   requestChanges: ReviewDecision | null;
+  /** The task ran in a folder that is not a Git repository: nothing to commit or put back. */
+  noVcs: boolean;
   canKeep: boolean;
   canDiscard: boolean;
   keep: (commit?: {
@@ -2446,33 +2453,54 @@ function InPlaceReviewControls({
         </p>
       ) : null}
       <ReviewDecisionBar
-        headline="These changes are already in your project folder."
+        headline={
+          noVcs
+            ? "The task's files are already in your project folder. Without Git, Kith recorded no changes and cannot undo them."
+            : "These changes are already in your project folder."
+        }
         meta={meta}
-        discard={{
-          label: "Discard changes",
-          tip: "Puts your folder back to how it was before the task.",
-          disabled: !canDiscard,
-          onClick: () => {
-            setConfirming(true);
-            void load();
-          },
-        }}
+        discard={
+          noVcs
+            ? null
+            : {
+                label: "Discard changes",
+                tip: "Puts your folder back to how it was before the task.",
+                disabled: !canDiscard,
+                onClick: () => {
+                  setConfirming(true);
+                  void load();
+                },
+              }
+        }
         requestChanges={requestChanges}
-        secondary={{
-          label: "Approve without committing",
-          tip: "Keeps the changes in your folder, uncommitted.",
-          disabled: !canKeep || keeping,
-          onClick: () => void approve(),
-        }}
-        primary={{
-          label: "Approve & commit",
-          tip: "Commits only the task's changes. Your own uncommitted work stays as it is.",
-          disabled: !canKeep || keeping,
-          onClick: () => {
-            setKeepError(null);
-            setCommitting(true);
-          },
-        }}
+        secondary={
+          noVcs
+            ? null
+            : {
+                label: "Approve without committing",
+                tip: "Keeps the changes in your folder, uncommitted.",
+                disabled: !canKeep || keeping,
+                onClick: () => void approve(),
+              }
+        }
+        primary={
+          noVcs
+            ? {
+                label: "Keep the changes",
+                tip: "The files are already in your folder; Kith commits nothing.",
+                disabled: !canKeep || keeping,
+                onClick: () => void approve(),
+              }
+            : {
+                label: "Approve & commit",
+                tip: "Commits only the task's changes. Your own uncommitted work stays as it is.",
+                disabled: !canKeep || keeping,
+                onClick: () => {
+                  setKeepError(null);
+                  setCommitting(true);
+                },
+              }
+        }
       />
       {keepError && !committing ? <ErrorText error={keepError} /> : null}
       {committing ? (

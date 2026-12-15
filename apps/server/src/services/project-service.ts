@@ -132,7 +132,9 @@ export class ProjectService {
 
     const warnings: string[] = [];
     if (!gitStatus.isGitRepo) {
-      warnings.push("Directory is not a Git repository. Initialize Git before starting tasks.");
+      warnings.push(
+        "Directory is not a Git repository. Tasks run in it without Git: agents edit files in place, and Kith commits, diffs, merges and undoes nothing. Initialize Git later (project page) to enable them.",
+      );
     } else if (!gitStatus.headSha) {
       warnings.push(
         "Repository has no commit yet. Create an initial commit before starting tasks.",

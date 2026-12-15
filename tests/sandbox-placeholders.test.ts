@@ -197,7 +197,7 @@ describe.runIf(realSandbox)("sandbox placeholders", () => {
     expect(committed).toEqual(["README.md"]);
     expect(worker.snapshot?.paths).toEqual(["README.md"]);
     expect(await workspace.git.runOrThrow(worktree, ["status", "--porcelain=v1"])).toBe("");
-    expect(await workspace.fingerprint(worktree)).toBeTypeOf("string");
+    expect(await workspace.fingerprint(worktree, "git")).toBeTypeOf("string");
 
     await session.stop();
     expect(existsSync(path.join(worktree, ".bashrc"))).toBe(false);

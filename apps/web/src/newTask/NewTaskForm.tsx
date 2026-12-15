@@ -246,6 +246,24 @@ export function NewTaskForm({
           onInitializeGit={() => void state.initializeGit()}
         />
       )}
+      {state.gitMissing === "repository" ? (
+        <div className="warn-text project-problem" role="status">
+          <span className="error-message">
+            <strong>Runs without Git: </strong>
+            This project's folder is not a Git repository. Tasks edit files in place; Kith commits,
+            diffs, merges and undoes nothing, and workers run one at a time. Initializing Git
+            enables those; your files stay as they are.
+          </span>
+          <button
+            type="button"
+            className="ghost small"
+            disabled={state.gitBusy}
+            onClick={() => void state.initializeGit()}
+          >
+            Initialize Git
+          </button>
+        </div>
+      ) : null}
       {state.leadNeedsModel && !edit ? (
         <p className="warn-text" role="status">
           This lead agent has no model of its own, and its provider has an allowed model list but no

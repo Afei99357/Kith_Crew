@@ -314,6 +314,13 @@ export function ProjectDetail({
           ) : (
             <p className="muted">Checking repository…</p>
           )}
+          {gitStatus && !gitStatus.isGitRepo ? (
+            <p className="muted small">
+              Not a Git repository: tasks run in this folder without Git — no isolated workspace,
+              change review, merge or undo. Initializing Git enables them; your files stay as they
+              are.
+            </p>
+          ) : null}
           {!gitStatus?.isGitRepo || !gitStatus?.headSha ? (
             <button type="button" className="ghost" disabled={busy} onClick={initializeGit}>
               Initialize Git + initial commit

@@ -137,6 +137,7 @@ import {
 import { performSession } from "./workflow-session.js";
 import {
   emptyWorkflow,
+  isNoVcs,
   type WorkerRecord,
   type WorkflowState,
   WorkflowStore,
@@ -1648,6 +1649,10 @@ export class TaskCoordinator {
     const project = this.repos.getProject(task.projectId)!;
     const run = this.requireRun(taskId);
     const current = this.workflows.get(taskId)!;
+    if (!(await this.workspace.git.inspect(project.canonicalPath)).isGitRepo)
+      // No VCS: the workflow's own ordering (every prerequisite is done) is the whole
+      // guarantee; there is no Git evidence of their results to check against.
+      return this.start(taskId, "", { viaWorkflow: true });
     const prerequisite: WorkflowPrerequisites = { heads: [] };
     const requireTree = (tree: NonNullable<WorkflowPrerequisites["tree"]>) => {
       const existing = prerequisite.tree;
@@ -2071,6 +2076,12 @@ export class TaskCoordinator {
         if (action.unchecked) value.protectedScanAccepted = true;
       });
     else if (worker) {
+      if (isNoVcs(state.workspace))
+        throw new HarnessError(
+          "VALIDATION_ERROR",
+          `Kith can't revert ${files.join(", ")} without Git: this project folder is not a Git repository, so the worker's starting state was not snapshotted. Approve the changes, or cancel the task (its other changes stay in the folder).`,
+          false,
+        );
       if (!worker.worktreePath || !worker.inputSha)
         throw new HarnessError(
           "RECOVERY_REQUIRES_ATTENTION",
@@ -2110,7 +2121,10 @@ export class TaskCoordinator {
       const left = await this.commitStepWork(taskId, action.stepId);
       if (needsProtectedDecision(left))
         throw new HarnessError("VALIDATION_ERROR", protectedFilesMessage(left));
-      const fingerprint = await this.workspace.fingerprint(state.workspace!.path);
+      const fingerprint = await this.workspace.fingerprint(
+        state.workspace!.path,
+        state.workspace!.vcs,
+      );
       this.workflows.mutate(taskId, run.generation, (value) => {
         value.workspace!.fingerprint = fingerprint;
       });
@@ -2838,7 +2852,10 @@ export class TaskCoordinator {
   private async checksFresh(taskId: string): Promise<boolean> {
     const state = this.workflows.get(taskId)!;
     if (state.verification.status === "not_run" || !state.workspace) return false;
-    const current = await this.workspace.contentFingerprint(state.workspace.path);
+    const current = await this.workspace.contentFingerprint(
+      state.workspace.path,
+      state.workspace.vcs,
+    );
     return state.verification.contentFingerprint === current;
   }
   /**
@@ -3100,9 +3117,14 @@ export class TaskCoordinator {
       }
       this.unhold(taskId, (other) => other !== key);
     }
+    // A no-VCS task's workers run in the project folder itself (their folder is set when the
+    // session starts): the writer lock on it is what keeps them one at a time, so it is taken
+    // here, like every other writing session's.
     const path =
       role === "worker"
-        ? state.workers.find((worker) => worker.input.id === workerId)?.worktreePath
+        ? isNoVcs(state.workspace!)
+          ? state.workspace!.path
+          : state.workers.find((worker) => worker.input.id === workerId)?.worktreePath
         : state.workspace!.path;
     if (
       role !== "supervisor" &&
@@ -3839,7 +3861,10 @@ export class TaskCoordinator {
   private async changedSinceChecks(state: WorkflowState): Promise<boolean> {
     const recorded = state.verification.contentFingerprint;
     if (!recorded || !state.workspace) return true;
-    return (await this.workspace.contentFingerprint(state.workspace.path)) !== recorded;
+    return (
+      (await this.workspace.contentFingerprint(state.workspace.path, state.workspace.vcs)) !==
+      recorded
+    );
   }
   /** For the review of an in-place task: whether the folder changed after the checks, and exactly
    * what Discard would do to it now. Read-only. */
@@ -3907,6 +3932,12 @@ export class TaskCoordinator {
       throw new HarnessError(
         "INVALID_STATE_TRANSITION",
         "Only a task working directly in your project folder can be discarded here.",
+      );
+    if (isNoVcs(state.workspace))
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Discarding needs Git: this project folder is not a Git repository, so Kith kept no snapshot to restore. Cancel the task instead; its changes stay in the folder.",
+        false,
       );
     await this.workspace.verify(state);
     return this.stop(taskId, true, true);
@@ -4286,7 +4317,7 @@ export class TaskCoordinator {
       }
     if (state.workspace && existsSync(state.workspace.path))
       state.workspace.fingerprint = await this.workspace
-        .fingerprint(state.workspace.path)
+        .fingerprint(state.workspace.path, state.workspace.vcs)
         .catch(() => state.workspace!.fingerprint);
     this.workflows.transaction(() => {
       // Running attempts end here; the next start replaces them.

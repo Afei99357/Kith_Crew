@@ -161,9 +161,14 @@ export class LeadTaskCreation {
   /** Checks that write nothing: the project folder, the Linear issue, the page, the base ref. */
   private async prepare(input: CreateLeadTaskInput): Promise<Prepared> {
     const project = this.repos.getProject(input.task.projectId);
+    let gitReady = false;
     if (project) {
       assertFolderPresent(project);
-      await this.assertGitReady(project.id, project.canonicalPath);
+      gitReady = await this.assertGitReady(
+        project.id,
+        project.canonicalPath,
+        input.policy.workspace,
+      );
     }
     this.attachments.staged(input.task.projectId, input.attachmentIds ?? [], input.attachmentPages);
     const issue = input.linearIssueId
@@ -174,7 +179,7 @@ export class LeadTaskCreation {
       throw new HarnessError("VALIDATION_ERROR", "The page text in the request is incomplete.");
     const page = input.page ? this.preparePage(input.page) : null;
     const ref = input.task.baseRef ?? project?.baseRef;
-    if (project && ref) await this.git.resolveCommit(project.canonicalPath, ref);
+    if (project && ref && gitReady) await this.git.resolveCommit(project.canonicalPath, ref);
     return { issue, page };
   }
 
@@ -243,17 +248,32 @@ export class LeadTaskCreation {
 
   /**
    * Kith tracks what a task changes with Git in both workspace modes: a baseline commit, then
-   * content snapshots for review, protected files and step evidence. Say so before creating
-   * the task, rather than stopping it later with a raw Git error.
+   * content snapshots for review, protected files and step evidence. A folder that is not a Git
+   * repository runs without it: the task works in the project folder in place, and Kith commits,
+   * diffs, merges and undoes nothing there. An isolated workspace still needs Git. True when the
+   * task will run in Git mode. Says so before creating the task, rather than stopping it later
+   * with a raw Git error.
    */
-  private async assertGitReady(projectId: string, path: string) {
+  private async assertGitReady(
+    projectId: string,
+    path: string,
+    workspace: "isolated" | "project",
+  ): Promise<boolean> {
     const status = await this.git.inspect(path);
-    if (status.isGitRepo && status.headSha) return;
+    if (status.isGitRepo && status.headSha) return true;
+    if (!status.isGitRepo) {
+      if (workspace === "isolated")
+        throw new HarnessError(
+          "VALIDATION_ERROR",
+          "An isolated workspace needs Git, and this project folder is not a Git repository. Run the task in the project folder instead, or initialize Git for this project (your files stay as they are).",
+          false,
+          { projectId },
+        );
+      return false;
+    }
     throw new HarnessError(
       "GIT_NOT_INITIALIZED",
-      status.isGitRepo
-        ? "This project's Git repository has no commits yet. Kith needs a first commit to track what a task changes, even when it works in the project folder directly. Initialize Git for this project to make one; your files stay as they are."
-        : "This project folder isn't a Git repository. Kith uses Git to track what a task changes, even when it works in the project folder directly. Initialize Git for this project; your files stay as they are.",
+      "This project's Git repository has no commits yet. Kith needs a first commit to track what a task changes, even when it works in the project folder directly. Initialize Git for this project to make one; your files stay as they are.",
       false,
       { projectId },
     );

@@ -34,7 +34,7 @@ export type ProjectCheck =
   | { ok: true }
   | {
       ok: false;
-      kind: "no-projects" | "none-chosen" | "folder-missing" | "no-git" | "no-commit" | "checking";
+      kind: "no-projects" | "none-chosen" | "folder-missing" | "no-commit" | "checking";
       message: string;
     };
 
@@ -67,13 +67,8 @@ export function projectCheck(input: {
         "This project's folder is missing, so a task can't work there. Choose another project.",
     };
   }
-  if (input.git === "repository") {
-    return {
-      ok: false,
-      kind: "no-git",
-      message: `This project folder isn't a Git repository. ${gitWhy}`,
-    };
-  }
+  // A folder that is not a Git repository takes tasks: they run in it without Git (in place,
+  // untracked). The form says so and offers to initialize Git; it does not block.
   if (input.git === "commit") {
     return {
       ok: false,

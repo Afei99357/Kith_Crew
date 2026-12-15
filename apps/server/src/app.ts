@@ -473,6 +473,7 @@ export async function createApp(
           branch: workspace.branch,
           state: "ready",
           inPlace: true,
+          vcs: workspace.vcs,
         }
       : null;
   };
@@ -1091,6 +1092,9 @@ export async function createApp(
     const project = projects.getProject(task.projectId);
     const workspace = coordinator.context(taskId)?.workspace;
     if (!workspace?.path || !existsSync(workspace.path)) return null;
+    // No VCS: there is no Git ignore listing to read produced files from, and workers' files
+    // are in the project folder already.
+    if (workspace.vcs === "none") return null;
     if (carry) await carryLeftovers(taskId, workspace.path);
     const git = coordinator.workspace.git;
     const found = await ignoredFiles(git, workspace.path);

@@ -288,6 +288,8 @@ export interface LeadContext {
     workspace: {
       kind: "isolated" | "project";
       path: string;
+      /** "none" when the project folder is not a Git repository: the task runs without Git. */
+      vcs?: "git" | "none";
       baseSha: string;
       branch: string;
     } | null;

@@ -282,6 +282,12 @@ export function useNewTaskState({
     "checking",
   );
   const [gitBusy, setGitBusy] = useState(false);
+  // A folder that is not a Git repository runs tasks in place, without Git: an isolated
+  // workspace (a Git worktree) is not available for it.
+  const noVcs = gitMissing === "repository";
+  useEffect(() => {
+    if (noVcs) setWorkspace("project");
+  }, [noVcs]);
   useEffect(() => {
     let active = true;
     setGitMissing("checking");
@@ -1014,7 +1020,8 @@ export function useNewTaskState({
     Boolean(title) &&
     Boolean(prompt) &&
     Boolean(agentId) &&
-    gitMissing === null &&
+    // A repository without commits still needs one; a folder without Git runs tasks as they are.
+    (gitMissing === null || gitMissing === "repository") &&
     helper.canSave &&
     workersValid;
   const autosave = useAutosave({
@@ -1116,7 +1123,8 @@ export function useNewTaskState({
     uploads === 0 &&
     Boolean(projectId) &&
     Boolean(agentId) &&
-    gitMissing === null &&
+    // A repository without commits still needs one; a folder without Git runs tasks as they are.
+    (gitMissing === null || gitMissing === "repository") &&
     helper.canSave &&
     gate.ok &&
     workersValid &&

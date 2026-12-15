@@ -31,7 +31,13 @@ import {
 } from "./protected-files.js";
 import { reworkKind } from "./rework.js";
 import { removeSessionGit, takeIn } from "./session-git.js";
-import type { WorkerRecord, WorkflowState, WorkflowStore } from "./workflow-store.js";
+import {
+  isNoVcs,
+  NO_VCS_FINGERPRINT,
+  type WorkerRecord,
+  type WorkflowState,
+  type WorkflowStore,
+} from "./workflow-store.js";
 import { trackedChanges } from "./workspace-changes.js";
 
 const GITLINK = "160000";
@@ -112,8 +118,10 @@ export class WorkflowWorkspace {
       );
     return result.stdout;
   }
-  /** Changes whenever the folder's contents or its HEAD change. */
-  async fingerprint(path: string): Promise<string> {
+  /** Changes whenever the folder's contents or its HEAD change. A no-VCS task's folder: the
+   * constant fingerprint (no change can be detected, so guards pass without running Git). */
+  async fingerprint(path: string, vcs: "git" | "none"): Promise<string> {
+    if (vcs === "none") return NO_VCS_FINGERPRINT;
     const [head, tree] = await Promise.all([
       this.raw(path, ["rev-parse", "HEAD"]),
       this.git.snapshotTree(path),
@@ -122,9 +130,13 @@ export class WorkflowWorkspace {
   }
   async baselineSnapshot(workspace: NonNullable<WorkflowState["workspace"]>) {
     const { path } = workspace;
+    if (isNoVcs(workspace))
+      // Nothing was committed anywhere: no head, no tree, and "unchanged" stays true so review
+      // proceeds on what the checks and the agents' reports say.
+      return { head: "", tree: "", committedTree: null, unchanged: true };
     const [head, tree, baselineTree, headTree] = await Promise.all([
       this.git.resolveCommit(path, "HEAD"),
-      this.contentFingerprint(path),
+      this.contentFingerprint(path, workspace.vcs),
       this.raw(path, ["rev-parse", `${workspace.baselineSha}^{tree}`]),
       this.raw(path, ["rev-parse", "HEAD^{tree}"]),
     ]);
@@ -136,11 +148,14 @@ export class WorkflowWorkspace {
     };
   }
   /** Changes only when the folder's contents change; committing them leaves it unchanged. */
-  contentFingerprint(path: string): Promise<string> {
+  contentFingerprint(path: string, vcs: "git" | "none"): Promise<string> {
+    if (vcs === "none") return Promise.resolve(NO_VCS_FINGERPRINT);
     return this.git.snapshotTree(path);
   }
-  /** Every path the task changed: what differs between its baseline and the folder now. */
+  /** Every path the task changed: what differs between its baseline and the folder now. Empty
+   * for a no-VCS task: without Git there is no baseline to diff against. */
   async changedPaths(workspace: NonNullable<WorkflowState["workspace"]>): Promise<string[]> {
+    if (isNoVcs(workspace)) return [];
     return this.git.changedPaths(
       workspace.path,
       workspace.baselineSha,
@@ -166,6 +181,15 @@ export class WorkflowWorkspace {
     if (!this.checksProtectedFiles(taskId)) return NO_CHANGES;
     const workspace = state.workspace!;
     const approved = state.protectedApproved ?? {};
+    if (isNoVcs(workspace))
+      // No Git snapshots to diff: the file scan over the folder is the whole check.
+      return this.ignoredProtectedChanges(
+        workspace.path,
+        workspace.ignoredProtected,
+        approved,
+        state.protectedScanAccepted,
+        true,
+      );
     const [tracked, ignored] = await Promise.all([
       this.git
         .snapshotTree(workspace.path)
@@ -238,11 +262,23 @@ export class WorkflowWorkspace {
    */
   async ignoredProtectedFiles(
     folder: string,
+    noVcs = false,
   ): Promise<{ root: string; ids: Record<string, string>; complete: boolean }> {
-    const root = (await this.raw(folder, ["rev-parse", "--show-toplevel"])).trim();
     const scan = protectedPaths(realpathSync(folder));
     // A live sandbox's placeholder (.mcp.json) is Git-ignored while it runs, but no one's file.
     const placeholders = new Set(livePlaceholders(folder));
+    if (noVcs) {
+      // No Git: the folder is its own root, and every protected file the scan finds counts
+      // (there is no tracked/ignored split to read from Git).
+      const ids: Record<string, string> = {};
+      for (const full of scan.found) {
+        if (placeholders.has(full)) continue;
+        const id = contentId(full);
+        if (id) ids[relative(folder, full)] = id;
+      }
+      return { root: folder, ids, complete: scan.complete };
+    }
+    const root = (await this.raw(folder, ["rev-parse", "--show-toplevel"])).trim();
     const found = scan.found
       .filter((path) => !placeholders.has(path))
       .map((path) => relative(root, path));
@@ -278,8 +314,8 @@ export class WorkflowWorkspace {
   }
   /** Records the folder's ignored protected files as they are at the start of an in-place task
    * (a copy of each, for Discard); returns their content ids. */
-  private async recordIgnoredProtected(taskId: string, folder: string) {
-    const { root, ids } = await this.ignoredProtectedFiles(folder);
+  private async recordIgnoredProtected(taskId: string, folder: string, noVcs = false) {
+    const { root, ids } = await this.ignoredProtectedFiles(folder, noVcs);
     const copy = this.ignoredProtectedCopy(taskId);
     rmSync(copy, { recursive: true, force: true });
     for (const path of Object.keys(ids)) {
@@ -299,9 +335,10 @@ export class WorkflowWorkspace {
     baseline: Record<string, string> | undefined,
     approved: Record<string, string>,
     scanAccepted = false,
+    noVcs = false,
   ): Promise<ProtectedChanges> {
     if (!baseline) return NO_CHANGES;
-    const { root, ids, complete } = await this.ignoredProtectedFiles(folder);
+    const { root, ids, complete } = await this.ignoredProtectedFiles(folder, noVcs);
     const files = [...new Set([...Object.keys(baseline), ...Object.keys(ids)])]
       .filter(
         (path) =>
@@ -328,8 +365,9 @@ export class WorkflowWorkspace {
     baseline: Record<string, string>,
     files: string[],
     copy?: string,
+    noVcs = false,
   ): Promise<void> {
-    const { root, ids } = await this.ignoredProtectedFiles(folder);
+    const { root, ids } = await this.ignoredProtectedFiles(folder, noVcs);
     for (const path of files) {
       const before = baseline[path];
       if (before === ids[path] || (before === undefined && ids[path] === undefined)) continue;
@@ -361,6 +399,18 @@ export class WorkflowWorkspace {
     files: string[],
   ): Promise<void> {
     const workspace = state.workspace!;
+    if (isNoVcs(workspace)) {
+      // No Git snapshot of the folder: only the recorded copies of protected files go back.
+      if (workspace.ignoredProtected)
+        await this.discardIgnoredProtected(
+          workspace.path,
+          workspace.ignoredProtected,
+          files,
+          this.ignoredProtectedCopy(taskId),
+          true,
+        );
+      return;
+    }
     await this.git.restoreSnapshot(workspace.path, this.protectedBase(state), files);
     if (workspace.ignoredProtected)
       await this.discardIgnoredProtected(
@@ -393,13 +443,21 @@ export class WorkflowWorkspace {
    * changed gets its baseline content back (or is deleted if it did not exist then). Paths the
    * task did not change, ignored files and the user's index are left alone. */
   async discard(taskId: string, workspace: NonNullable<WorkflowState["workspace"]>) {
+    if (isNoVcs(workspace))
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Discarding needs Git: this project folder is not a Git repository, so Kith kept no snapshot to restore. Cancel the task instead; its changes stay in the folder.",
+        false,
+      );
     await this.requireBaseline(workspace);
     const restored = await this.git.restoreSnapshot(workspace.path, workspace.baselineSha);
     await this.forgetBaseline(taskId, workspace);
     return restored;
   }
-  /** What `discard` would do to the folder now, read-only. */
+  /** What `discard` would do to the folder now, read-only. Nothing for a no-VCS task: there is
+   * no baseline to restore. */
   async discardPreview(workspace: NonNullable<WorkflowState["workspace"]>) {
+    if (isNoVcs(workspace)) return { restore: [], bringBack: [], remove: [] };
     await this.requireBaseline(workspace);
     const { restore, bringBack, remove } = await this.git.snapshotChanges(
       workspace.path,
@@ -410,6 +468,12 @@ export class WorkflowWorkspace {
   /** What "Approve & commit" would commit now (see `GitService.commitPlan`), the branch it
    * goes to, or why committing is refused. Read-only. */
   async commitPlan(workspace: NonNullable<WorkflowState["workspace"]>) {
+    if (isNoVcs(workspace))
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Committing needs Git: this project folder is not a Git repository. The task's changes are already in the folder; keep them, or commit them yourself.",
+        false,
+      );
     if (
       (await this.git.run(workspace.path, ["cat-file", "-e", `${workspace.baselineSha}^{commit}`]))
         .code !== 0
@@ -462,6 +526,7 @@ export class WorkflowWorkspace {
   }
   async forgetBaseline(taskId: string, workspace: NonNullable<WorkflowState["workspace"]>) {
     rmSync(this.ignoredProtectedCopy(taskId), { recursive: true, force: true });
+    if (isNoVcs(workspace)) return; // No baseline ref was made: nothing to forget.
     if (workspace.kind === "project")
       await this.git.run(workspace.path, [
         "update-ref",
@@ -478,17 +543,38 @@ export class WorkflowWorkspace {
   ): Promise<void> {
     if (state.workspace) {
       await this.verify(state);
-      if (prerequisite) await this.requireStartingEvidence(state.workspace.path, prerequisite);
+      // A no-VCS task has no Git to prove the starting revision against: the workflow's own
+      // ordering (every prerequisite is done) is the guarantee there.
+      if (prerequisite && !isNoVcs(state.workspace))
+        await this.requireStartingEvidence(state.workspace.path, prerequisite);
       return;
     }
     if (kind === "project") {
       const path = realpathSync(project.canonicalPath);
+      const noVcs = !(await this.git.inspect(path)).isGitRepo;
       if (!this.store.acquire(`workspace:${path}`, task.id, `checkout:${task.id}`))
         throw new HarnessError(
           "RESOURCE_LIMIT_UNAVAILABLE",
           "Waiting: another task is working in this project folder; this task starts after it.",
         );
       try {
+        if (noVcs) {
+          // No VCS: the agents edit the folder in place. There is no baseline and no Git check
+          // to run; the task's work is simply what the folder holds when it ends. The protected
+          // files' recorded copies still back their Discard.
+          state.workspace = {
+            kind,
+            path,
+            vcs: "none",
+            branch: "",
+            baseSha: "",
+            baselineSha: "",
+            ignoredProtected: await this.recordIgnoredProtected(task.id, path, true),
+            commonDir: "",
+            fingerprint: NO_VCS_FINGERPRINT,
+          };
+          return;
+        }
         // Changes left by an earlier in-place task still in review: wait for them to be
         // kept, committed or discarded, then start.
         const earlier: string[] = [];
@@ -520,6 +606,7 @@ export class WorkflowWorkspace {
         state.workspace = {
           kind,
           path,
+          vcs: "git",
           branch: (await this.raw(path, ["branch", "--show-current"])).trim(),
           baseSha: (await this.raw(path, ["rev-parse", "HEAD"])).trim(),
           // The folder as the user left it, uncommitted work included. Only what differs from
@@ -532,13 +619,20 @@ export class WorkflowWorkspace {
           commonDir: (
             await this.raw(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
           ).trim(),
-          fingerprint: await this.fingerprint(path),
+          fingerprint: await this.fingerprint(path, "git"),
         };
       } catch (error) {
         this.store.release(`checkout:${task.id}`);
         throw error;
       }
     } else {
+      if (!(await this.git.inspect(project.canonicalPath)).isGitRepo)
+        throw new HarnessError(
+          "VALIDATION_ERROR",
+          "An isolated workspace needs Git, and this project folder is not a Git repository. Run the task in the project folder instead, or initialize Git for the project.",
+          false,
+          { path: project.canonicalPath },
+        );
       const existing = this.repos.getWorktreeByTask(task.id);
       if (existing && this.worktrees.availability(existing) !== "exists")
         throw new HarnessError(
@@ -563,6 +657,7 @@ export class WorkflowWorkspace {
       state.workspace = {
         kind,
         path: workspace.path,
+        vcs: "git",
         branch: workspace.branch,
         baseSha: workspace.baseSha,
         baselineSha: workspace.baseSha,
@@ -575,7 +670,7 @@ export class WorkflowWorkspace {
             "--git-common-dir",
           ])
         ).trim(),
-        fingerprint: await this.fingerprint(workspace.path),
+        fingerprint: await this.fingerprint(workspace.path, "git"),
       };
     }
   }
@@ -603,7 +698,7 @@ export class WorkflowWorkspace {
       this.raw(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
       pinnedCommit
         ? this.raw(path, ["rev-parse", `${pinnedCommit}^{tree}`])
-        : this.contentFingerprint(path),
+        : this.contentFingerprint(path, "git"),
     ]);
     if (
       (expected.path && (pinnedCommit || realpathSync(path) !== expected.path)) ||
@@ -623,6 +718,8 @@ export class WorkflowWorkspace {
         "RECOVERY_REQUIRES_ATTENTION",
         "Workspace removed. Execution cannot resume without its original workspace.",
       );
+    // No Git: the folder's presence is the whole identity there.
+    if (isNoVcs(workspace)) return;
     const common = (
       await this.raw(workspace.path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
     ).trim();
@@ -643,6 +740,24 @@ export class WorkflowWorkspace {
     busyJobs: string[] = [],
   ): Promise<void> {
     await this.verify(state);
+    if (isNoVcs(state.workspace!)) {
+      // The worker's folder is the project folder itself: the writer lock serializes workers
+      // against each other, and there is no branch or commit to create or check.
+      if (!worker.worktreePath) {
+        worker.worktreePath = state.workspace!.path;
+        worker.branch = null;
+        worker.inputSha = null;
+        this.store.transaction(() => {
+          const current = this.store.get(task.id)!;
+          const entry = current.workers.find((item) => item.input.id === worker.input.id)!;
+          entry.worktreePath = worker.worktreePath;
+          entry.branch = worker.branch;
+          entry.inputSha = worker.inputSha;
+          this.store.save(task.id, current);
+        });
+      }
+      return;
+    }
     if (worker.worktreePath) {
       if (!existsSync(worker.worktreePath))
         throw new HarnessError(
@@ -858,6 +973,9 @@ export class WorkflowWorkspace {
    * cannot be read (gone), nothing is measured and `worker` is left as it was.
    */
   async keep(taskId: string, worker: WorkerRecord, message: string): Promise<KeptResult> {
+    if (isNoVcs(this.store.get(taskId)?.workspace))
+      // The worker's work is in the project folder already: nothing to take in, commit or keep.
+      return { headSha: null, dirty: false, changedFiles: null };
     const draft: WorkerRecord = { ...worker };
     try {
       const cwd = worker.worktreePath;

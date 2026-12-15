@@ -325,8 +325,9 @@ export function HowItRunsStep({
             {directFolder ? (
               <span className="muted small">
                 {" "}
-                In your project folder, each worker's changes come back into the folder when the
-                lead accepts them.
+                {state.gitMissing === "repository"
+                  ? "Without Git, workers run one at a time in your project folder."
+                  : "In your project folder, each worker's changes come back into the folder when the lead accepts them."}
               </span>
             ) : null}
           </>

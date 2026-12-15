@@ -187,6 +187,12 @@ export function DescribeStep({
                   type="button"
                   aria-pressed={workspace === choice.value}
                   className={workspace === choice.value ? "active" : ""}
+                  disabled={choice.value === "isolated" && state.gitMissing === "repository"}
+                  title={
+                    choice.value === "isolated" && state.gitMissing === "repository"
+                      ? "An isolated workspace needs Git: initialize Git for the project to use one"
+                      : undefined
+                  }
                   onClick={() => state.setWorkspace(choice.value)}
                 >
                   {choice.label}
@@ -196,12 +202,19 @@ export function DescribeStep({
             <small className="muted">
               {workspace === "isolated"
                 ? "The agent works in its own Git worktree of the project. Your folder isn't changed until you merge."
-                : `The agent edits your real files in ${project?.canonicalPath ?? "the project folder"}. Your own uncommitted changes stay as they are and are left out of the review; don't edit the folder while it runs. Kith never commits; you commit the result yourself or discard it.`}
+                : state.gitMissing === "repository"
+                  ? `The agent edits your real files in ${project?.canonicalPath ?? "the project folder"}. This folder is not a Git repository: Kith records no changes, so there is no diff, merge or undo — the files as they are when the task ends are the result.`
+                  : `The agent edits your real files in ${project?.canonicalPath ?? "the project folder"}. Your own uncommitted changes stay as they are and are left out of the review; don't edit the folder while it runs. Kith never commits; you commit the result yourself or discard it.`}
             </small>
-            {workspace === "project" ? (
+            {workspace === "project" && state.gitMissing !== "repository" ? (
               <small className="muted">
                 Workers that run at the same time get a short-lived copy of the folder; their
                 changes come back into it when the lead accepts them.
+              </small>
+            ) : null}
+            {workspace === "project" && state.gitMissing === "repository" ? (
+              <small className="muted">
+                Without Git, workers run one at a time in your project folder.
               </small>
             ) : null}
           </fieldset>

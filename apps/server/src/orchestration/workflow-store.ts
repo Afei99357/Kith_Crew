@@ -168,6 +168,17 @@ export type CompletionResult =
       approval?: { at: string; source: "review" | "chat"; messageId?: string };
     };
 
+/** The fingerprint (and baseline-snapshot head/tree) of a task without a VCS. A constant means
+ * "no change can be detected": every change guard compares equal and passes without running
+ * Git, and completion checks stay fresh. */
+export const NO_VCS_FINGERPRINT = "no-vcs";
+
+/** Whether a task runs in a folder that is not a Git repository: agents edit files in place,
+ * Kith commits, diffs, merges and undoes nothing. */
+export function isNoVcs(workspace: { vcs?: "git" | "none" } | null | undefined): boolean {
+  return workspace?.vcs === "none";
+}
+
 export interface WorkflowState {
   version: 2;
   /**
@@ -221,6 +232,10 @@ export interface WorkflowState {
   workspace: {
     kind: "isolated" | "project";
     path: string;
+    /** How the task tracks changes: `"git"` (the folder is a Git repository) or `"none"` (it is
+     * not, and no Git runs for the task: agents edit files in place, nothing is committed,
+     * diffed, merged or undone by Kith). Saved states from before this field existed are `"git"`. */
+    vcs: "git" | "none";
     branch: string;
     /** The commit the task started from. */
     baseSha: string;
@@ -362,6 +377,8 @@ export class WorkflowStore {
     }
     if (state.workspace && !state.workspace.baselineSha)
       state.workspace.baselineSha = state.workspace.baseSha;
+    // Saved before VCS modes existed: every workspace was a Git one.
+    if (state.workspace) state.workspace.vcs ??= "git";
     // Saved before ignored protected files were recorded: a worktree started with none.
     if (state.workspace?.kind === "isolated") state.workspace.ignoredProtected ??= {};
     return withStructuredBlockers(state);

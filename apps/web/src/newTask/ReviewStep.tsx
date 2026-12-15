@@ -114,6 +114,11 @@ export function SettingsCards({ state, onEdit }: { state: NewTaskState; onEdit: 
           <>
             <div>Your project folder</div>
             <Detail>Your files change as it works</Detail>
+            {state.gitMissing === "repository" ? (
+              <Detail>
+                Not a Git repository: Kith records no changes, merges nothing and cannot undo
+              </Detail>
+            ) : null}
             {folderDetails}
           </>
         ),

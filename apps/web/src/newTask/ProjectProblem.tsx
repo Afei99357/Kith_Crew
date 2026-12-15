@@ -17,7 +17,7 @@ export function ProjectProblem({
       </p>
     );
   }
-  const git = problem.kind === "no-git" || problem.kind === "no-commit";
+  const git = problem.kind === "no-commit";
   return (
     <div className="error-text project-problem" role="alert">
       <span className="error-message">

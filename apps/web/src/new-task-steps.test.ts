@@ -1268,7 +1268,8 @@ describe("the project must be ready before leaving Describe", () => {
     expect(kind({ projectId: "", usable: 0 })).toBe("no-projects");
     expect(kind({ projectId: "" })).toBe("none-chosen");
     expect(kind({ folderMissing: true, git: "repository" })).toBe("folder-missing");
-    expect(kind({ git: "repository" })).toBe("no-git");
+    // A folder that is not a Git repository takes tasks: they run in it without Git.
+    expect(kind({ git: "repository" })).toBe("ok");
     expect(kind({ git: "commit" })).toBe("no-commit");
     expect(kind({ git: "checking" })).toBe("checking");
   });
@@ -1280,10 +1281,10 @@ describe("the project must be ready before leaving Describe", () => {
         createElement(ProjectProblem, { problem, busy: false, onInitializeGit: () => {} }),
       );
     };
-    const noGit = render({ git: "repository" });
-    expect(noGit).toContain('role="alert"');
-    expect(noGit).toContain("isn&#x27;t a Git repository");
-    expect(noGit).toContain("Initialize Git");
+    const noCommit = render({ git: "commit" });
+    expect(noCommit).toContain('role="alert"');
+    expect(noCommit).toContain("no commits yet");
+    expect(noCommit).toContain("Initialize Git");
     const none = render({ projectId: "", usable: 0 });
     expect(none).toContain('role="alert"');
     expect(none).toContain("add a project in Projects first");
