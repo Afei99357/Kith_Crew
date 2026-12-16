@@ -29,6 +29,9 @@ export type ProjectDefaults = {
   helpersEnabled: boolean;
   helperAgents: RuntimeSelection[];
   skillIds: string[];
+  /** Where a task works unless the user picks otherwise: the project folder when the project
+   * offers no isolated workspace (no Git, or no commit yet). */
+  workspace: "isolated" | "project";
 };
 
 export type ChangedFlags = {
@@ -74,7 +77,7 @@ export function changedFromProject(
     (!!agent && (selection.reasoningEffort ?? null) !== (agent.reasoningEffort ?? null));
   return {
     lead: (!!agent && state.agentId !== agent.id) || modelChanged || effortChanged,
-    workspace: state.workspace !== "isolated",
+    workspace: state.workspace !== defaults.workspace,
     baseRef: state.workspace === "isolated" && state.baseRef.trim() !== defaults.baseRef.trim(),
     permission: state.permissionLevel !== defaults.permissionLevel,
     localSockets: state.localSockets !== defaults.localSockets,

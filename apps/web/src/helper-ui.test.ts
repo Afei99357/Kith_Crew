@@ -801,6 +801,26 @@ describe("Task page: timeline, progress, Chat and header", () => {
         ...props,
       }),
     );
+  it("says where approving a plan lets the agents change files", () => {
+    const waiting = (kind: "project" | "isolated") =>
+      panel({
+        needs: [
+          {
+            id: "plan:d1",
+            kind: "plan",
+            who: "The lead",
+            title: "The lead's plan is waiting for your approval",
+            detail: "2 steps",
+            actions: [{ id: "approve", label: "Approve plan", primary: true }],
+            since: at(3),
+          },
+        ] as unknown as LeadContext["needs"],
+        workflow: { ...lead.workflow!, workspace: { kind, path: "/p" } } as LeadContext["workflow"],
+      });
+    expect(waiting("project")).toContain("Approving lets it change files in your project folder.");
+    expect(waiting("project")).not.toContain("task worktree");
+    expect(waiting("isolated")).toContain("Approving lets it change files in the task worktree.");
+  });
   const job = {
     id: "job-1",
     workerId: "lead-step:s2",

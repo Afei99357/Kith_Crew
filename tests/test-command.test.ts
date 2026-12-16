@@ -24,6 +24,22 @@ function project(files: Record<string, string>): string {
 }
 
 describe("test command detection", () => {
+  it("suggests nothing for tests that belong to repositories inside the folder", () => {
+    // A folder of client repositories: each client's tests need its own command, in its folder.
+    const folder = project({
+      "client-a/.git/HEAD": "ref: refs/heads/main\n",
+      "client-a/tests/test_a.py": "",
+      "client-b/.git/HEAD": "ref: refs/heads/main\n",
+      "client-b/test_b.py": "",
+    });
+    expect(detectTestCommand(folder)).toBeNull();
+    // Tests of the folder's own, outside those repositories, are still found.
+    writeFileSync(join(folder, "test_root.py"), "");
+    expect(detectTestCommand(folder)).toEqual({
+      command: "python -m unittest",
+      reason: "Found test_root.py",
+    });
+  });
   it("suggests unittest for plain Python test files", () => {
     expect(detectTestCommand(project({ "test_temperature.py": "", "temperature.py": "" }))).toEqual(
       {

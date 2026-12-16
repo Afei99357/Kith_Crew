@@ -103,6 +103,7 @@ const defaults: ProjectDefaults = {
   helpersEnabled: true,
   helperAgents: [openCode, haiku],
   skillIds: ["s1", "s2"],
+  workspace: "isolated",
 };
 const settings: NewTaskSettings = {
   agentId: "a1",
@@ -204,6 +205,13 @@ describe("changedFromProject", () => {
       workspace: true,
       baseRef: false,
     });
+  });
+  it("does not flag the project folder when it is the only place the project offers", () => {
+    // A folder without Git (or without a commit): the project folder is the default.
+    const folderOnly = { ...defaults, workspace: "project" as const };
+    expect(changedFromProject({ ...settings, workspace: "project" }, folderOnly).workspace).toBe(
+      false,
+    );
   });
   it("flags helper rows reordered from the project's", () => {
     expect(

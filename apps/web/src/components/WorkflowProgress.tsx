@@ -353,6 +353,8 @@ export function WorkflowProgress({
   const waiting = count("pending");
   const numberOf = new Map(plan.map((step, index) => [step.id, index + 1]));
   const stages = stepStages(plan);
+  // In the project folder the steps take turns (one folder, no copies).
+  const inFolder = workflow.workspace?.kind === "project";
   const checks =
     workflow.verification.status === "skipped"
       ? "No checks configured"
@@ -441,7 +443,11 @@ export function WorkflowProgress({
           <div className="row spread wrap">
             <span className="plan-label">Steps</span>
             {stages.some((stage) => stage.length > 1) ? (
-              <span className="muted small">Steps in the same stage run at the same time</span>
+              <span className="muted small">
+                {inFolder
+                  ? "Steps take turns in your folder"
+                  : "Steps in the same stage run at the same time"}
+              </span>
             ) : null}
           </div>
           {stages.map((stage, stageIndex) => {
@@ -463,7 +469,9 @@ export function WorkflowProgress({
                   <span className={`plan-stage-dot plan-stage-${state}`} />
                   <strong>Stage {stageIndex + 1}</strong>
                   <span className="muted small">
-                    {stage.length > 1 ? `· ${stage.length} steps in parallel` : ""}
+                    {stage.length > 1
+                      ? `· ${stage.length} steps${inFolder ? ", one at a time" : " in parallel"}`
+                      : ""}
                     {before.length
                       ? ` · after step${before.length > 1 ? "s" : ""} ${before.join(", ")}`
                       : ""}

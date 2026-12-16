@@ -523,9 +523,12 @@ export function CommitsPanel({ taskId, commits }: { taskId: string; commits: Com
 export function FilesPanel({
   taskId,
   initialPath,
+  inFolder = false,
 }: {
   taskId: string;
   initialPath: string | null;
+  /** The task works in the project folder: these are its files, not a worktree's. */
+  inFolder?: boolean;
 }) {
   const [root, setRoot] = useState<WorktreeFileListing | null>(null);
   const [children, setChildren] = useState<Record<string, WorktreeFileEntry[]>>({});
@@ -644,7 +647,9 @@ export function FilesPanel({
           <div>
             <h2>Files</h2>
             <p className="muted small">
-              Browse the task worktree and review file contents (read-only).
+              {inFolder
+                ? "Browse your project folder (read-only)."
+                : "Browse the task worktree and review file contents (read-only)."}
             </p>
           </div>
         </div>
@@ -656,7 +661,13 @@ export function FilesPanel({
       <ErrorText error={error} onDismiss={() => setError(null)} />
       <div className="inspection-split files-split">
         <aside className="file-tree">
-          {root ? renderEntries(root.entries) : <EmptyState>Loading worktree files…</EmptyState>}
+          {root ? (
+            renderEntries(root.entries)
+          ) : (
+            <EmptyState>
+              {inFolder ? "Loading the folder's files…" : "Loading worktree files…"}
+            </EmptyState>
+          )}
         </aside>
         <div className="file-content-pane">
           {content ? (
@@ -696,7 +707,11 @@ export function FilesPanel({
                   <button
                     type="button"
                     className="ghost small"
-                    title="The path inside the task's worktree"
+                    title={
+                      inFolder
+                        ? "The path inside your project folder"
+                        : "The path inside the task's worktree"
+                    }
                     onClick={() => void navigator.clipboard.writeText(content.path)}
                   >
                     Copy short path

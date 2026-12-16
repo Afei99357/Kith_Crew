@@ -909,6 +909,7 @@ export function useNewTaskState({
       ? usableHelperRows(project?.helperAgents ?? [], inProviderOrder(enabledRuntimes))
       : (project?.helperAgents ?? []),
     skillIds: project?.skillDefaults ?? [],
+    workspace: noIsolated ? "project" : "isolated",
   };
 
   const changed = changedFromProject(settings, defaults);

@@ -41,6 +41,7 @@ import { ChatBubble, ChatText } from "../components/chat/ChatBubble.js";
 import { ChatComposer, COMPOSER_HINT } from "../components/chat/ChatComposer.js";
 import { ChatTranscript, type ChatTranscriptControl } from "../components/chat/ChatTranscript.js";
 import { Thinking } from "../components/chat/Thinking.js";
+import { FolderStatusList, folderSummary } from "../components/FolderStatus.js";
 import { helperGroups } from "../components/HelperList.js";
 import { HelperWaitBlock, unfinished } from "../components/HelperWaitBlock.js";
 import { UiIcon } from "../components/Icons.js";
@@ -1345,7 +1346,16 @@ export function TaskWorkspace({
               badge: pagesTabBadge(taskPages),
             },
             { id: "review", label: "Review", icon: <UiIcon name="eye" size={16} /> },
-            { id: "commits", label: "Commits", icon: <UiIcon name="worktree" size={16} /> },
+            // A task in the project folder has no branch: Kith commits nothing there.
+            ...(inPlace
+              ? []
+              : [
+                  {
+                    id: "commits" as const,
+                    label: "Commits",
+                    icon: <UiIcon name="worktree" size={16} />,
+                  },
+                ]),
             { id: "files", label: "Files", icon: <UiIcon name="folder" size={16} /> },
             { id: "settings", label: "Settings", icon: <UiIcon name="settings" size={16} /> },
           ]}
@@ -1630,7 +1640,7 @@ export function TaskWorkspace({
 
                 {tab === "files" ? (
                   context?.worktreeAvailable ? (
-                    <FilesPanel taskId={taskId} initialPath={filesInitialPath} />
+                    <FilesPanel taskId={taskId} initialPath={filesInitialPath} inFolder={inPlace} />
                   ) : (
                     <EmptyState>
                       Worktree removed. The task's working files are no longer available.
@@ -1738,9 +1748,7 @@ export function TaskWorkspace({
                           : null;
                         const meta = (
                           <>
-                            {inPlace ? (
-                              <code>{diff?.branch ?? context?.worktree?.branch ?? "—"}</code>
-                            ) : (
+                            {inPlace ? null : (
                               <>
                                 <code>
                                   {diff?.branch ?? context?.worktree?.branch ?? "No task branch"}
@@ -1753,11 +1761,13 @@ export function TaskWorkspace({
                                 ) : null}
                               </>
                             )}
-                            <span>
-                              {" · "}
-                              {files.length} file{files.length === 1 ? "" : "s"} changed
-                              {added || removed ? ` (+${added} −${removed})` : ""}
-                            </span>
+                            {inPlace ? null : (
+                              <span>
+                                {" · "}
+                                {files.length} file{files.length === 1 ? "" : "s"} changed
+                                {added || removed ? ` (+${added} −${removed})` : ""}
+                              </span>
+                            )}
                             {!inPlace ? (
                               <>
                                 {" · "}
@@ -1772,7 +1782,7 @@ export function TaskWorkspace({
                               </>
                             ) : null}
                             <span>
-                              {" · "}
+                              {inPlace ? "" : " · "}
                               {checkTotals.total
                                 ? `Checks: ${verificationSummary}`
                                 : "No Kith checks"}
@@ -2083,21 +2093,25 @@ export function TaskWorkspace({
                         }}
                       />
                     ) : null}
-                    <div className="task-review-diff">
-                      {diff ? (
-                        <ChangesPanel
-                          taskId={taskId}
-                          changeSet={diff}
-                          filesAvailable={Boolean(context?.worktreeAvailable)}
-                          onOpenFile={(path) => {
-                            setFilesInitialPath(path);
-                            setTab("files");
-                          }}
-                        />
-                      ) : (
-                        <p className="muted">Loading changes…</p>
-                      )}
-                    </div>
+                    {/* A task in the project folder has no change list of its own: the
+                        folder status above says what each repository reports. */}
+                    {inPlace ? null : (
+                      <div className="task-review-diff">
+                        {diff ? (
+                          <ChangesPanel
+                            taskId={taskId}
+                            changeSet={diff}
+                            filesAvailable={Boolean(context?.worktreeAvailable)}
+                            onOpenFile={(path) => {
+                              setFilesInitialPath(path);
+                              setTab("files");
+                            }}
+                          />
+                        ) : (
+                          <p className="muted">Loading changes…</p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : null}
 
@@ -2420,7 +2434,12 @@ function FolderReviewControls({
     <div className="stack">
       <ReviewDecisionBar
         headline="The changes are in your project folder. Kith keeps no copy: use Git there to see or undo them."
-        meta={meta}
+        meta={
+          <>
+            {status ? <span>{folderSummary(status)} · </span> : null}
+            {meta}
+          </>
+        }
         requestChanges={requestChanges}
         primary={{
           label: "Done",
@@ -2433,40 +2452,6 @@ function FolderReviewControls({
       {error ? <ErrorText error={error} /> : null}
       {status ? <FolderStatusList status={status} /> : null}
     </div>
-  );
-}
-
-/** What each repository in the folder reports, in a line each. */
-function FolderStatusList({ status }: { status: FolderStatus }) {
-  if (status.gitMissing)
-    return <p className="muted small">Git isn't installed, so Kith can't list what changed.</p>;
-  const count = (n: number, what: string) => `${n} ${what}`;
-  return (
-    <section className="small">
-      {status.repositories.length ? (
-        <ul className="discard-list">
-          {status.repositories.map((repo) => (
-            <li key={repo.path}>
-              <code>{repo.path === "." ? "This folder" : repo.path}</code>
-              {": "}
-              {repo.changed || repo.untracked
-                ? [
-                    repo.changed ? count(repo.changed, "changed") : null,
-                    repo.untracked ? count(repo.untracked, "new") : null,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : "no changes"}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <p className="muted">
-        {status.repositories.length
-          ? "Files outside these repositories are not tracked by Git."
-          : "This folder holds no Git repository, so nothing tracks what changed."}
-      </p>
-    </section>
   );
 }
 

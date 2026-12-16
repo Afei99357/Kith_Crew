@@ -398,3 +398,32 @@ describe("Plan & progress: a step queued for a work slot", () => {
     expect(html).not.toContain("Waiting for a work slot");
   });
 });
+
+describe("Plan & progress of a task in the project folder", () => {
+  function render(kind: "project" | "isolated") {
+    const lead = context();
+    lead.workflow = {
+      plan: [
+        { id: "a", title: "A", dependsOn: [], status: "running", outcome: null },
+        { id: "b", title: "B", dependsOn: [], status: "pending", outcome: null },
+      ],
+      planRevisions: [],
+      criteria: [],
+      verification: { status: "not_run" },
+      stepId: null,
+      workspace: { kind, path: "/p" },
+    } as unknown as LeadContext["workflow"];
+    return renderToStaticMarkup(createElement(WorkflowProgress, { lead }));
+  }
+
+  it("says its steps take turns in the folder, not that they run at the same time", () => {
+    const html = render("project");
+    expect(html).toContain("Steps take turns in your folder");
+    expect(html).toContain("· 2 steps, one at a time");
+    expect(html).not.toContain("in parallel");
+    expect(html).not.toContain("run at the same time");
+    const isolated = render("isolated");
+    expect(isolated).toContain("· 2 steps in parallel");
+    expect(isolated).toContain("Steps in the same stage run at the same time");
+  });
+});

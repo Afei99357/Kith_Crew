@@ -10,7 +10,9 @@ export interface TestCommandSuggestion {
 
 const SKIP = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"]);
 
-/** Find files matching `test` within a shallow, bounded walk of the project. */
+/** Find files matching `test` within a shallow, bounded walk of the project. A folder that is a
+ * repository of its own (a client repository inside a folder of them) is not entered: its tests
+ * need its own command, run in it. */
 function findFiles(
   root: string,
   test: (name: string) => boolean,
@@ -37,8 +39,9 @@ function findFiles(
       } catch {
         continue;
       }
-      if (isDir) walk(path, level + 1);
-      else if (test(name)) found.push(path.slice(root.length + 1));
+      if (isDir) {
+        if (!existsSync(join(path, ".git"))) walk(path, level + 1);
+      } else if (test(name)) found.push(path.slice(root.length + 1));
     }
   };
   walk(root, 0);

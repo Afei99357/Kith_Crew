@@ -288,8 +288,8 @@ export function LeadTaskPanel({
       {pending ? (
         <>
           <p>
-            The lead proposes this approach. Approving allows it to change files in the task
-            worktree.
+            The lead proposes this approach. Approving lets it change files in{" "}
+            {taskPlace(lead).kind === "project" ? "your project folder" : "the task worktree"}.
           </p>
           {takesSuggested ? <p className="small">{takesSuggested}</p> : null}
           {showApproach ? (
