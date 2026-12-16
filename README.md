@@ -927,6 +927,14 @@ Project layout and conventions for contributors (and coding agents) are in
 [AGENTS.md](https://github.com/Afei99357/Kith_Crew/blob/main/AGENTS.md). Bugs and ideas are
 welcome in [Issues](https://github.com/Afei99357/Kith_Crew/issues).
 
+### Contributors
+
+Thanks to everyone who has helped shape Kith Crew:
+
+- [Sean Gallagher](https://github.com/SeanTater) (@SeanTater): projects without Git
+  ([#1](https://github.com/Afei99357/Kith_Crew/pull/1)), the start of tasks that work in any
+  folder, including one holding a repository per client.
+
 ## Security
 
 Please report security problems privately through the repository's
